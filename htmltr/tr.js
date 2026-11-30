@@ -161,7 +161,7 @@
       pending++; bar();
       ko = "";
       try {
-        const r = await fetch(`/__trs/${GID}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ item: src, ctx: ctx.slice(-3) }) });
+        const r = await fetch(`/__trs/${GID}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ item: src, ctx: ctx.slice(-6) }) });
         const rd = r.body.getReader(), dec = new TextDecoder();
         let last = 0;
         for (;;) {

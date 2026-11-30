@@ -198,6 +198,15 @@ def _kill_orphans():
         print("남은 번역 프로그램 정리 실패:", e)
 
 
+# 번역 결과에 한국어(한글)·숫자·문장부호만 나오게 묶는 규칙 — 일본어·영어·중국어가 섞여 나오는 것을 원천 차단
+# (번역 모델이 글자를 고를 때 이 밖의 글자는 아예 못 고름. 사람·장소 이름도 한글로 적게 됨)
+KO_GRAMMAR = r"""
+root ::= line ("\n" line)*
+line ::= [0-9]+ ". " ch*
+ch ::= [\uAC00-\uD7A3\u3131-\u318E0-9 .,!?~:;%/+*&#@=<>()'"\x2D\u2026\u2025\u300C\u300D\u300E\u300F\uFF08\uFF09\u2015\u2014\u2013\u30FC\u266A\u2661\u2665\u2606\u2605\u30FB\u201C\u201D\u2018\u2019\uFF01\uFF1F\u3001\u3002\uFF5E\u301C\u3000]
+"""
+
+
 class Translator:
     """llama-server를 띄워 두고 한 줄씩 번역"""
 
@@ -306,10 +315,10 @@ class Translator:
             return f"그래픽카드 {a}/{b}층" + (f" ({dev})" if dev else "")
         return "CPU" if not dev else dev
 
-    def stream(self, messages, max_tokens):
+    def stream(self, messages, max_tokens, grammar=KO_GRAMMAR):
         """번역 글자를 만들어지는 대로 조금씩 돌려줌 (화면에 바로바로 찍으려고)"""
         body = json.dumps({"messages": messages, "max_tokens": max_tokens, "temperature": 0.3, "top_p": 0.8, "top_k": 20,
-                           "min_p": 0, "stream": True, "cache_prompt": True,
+                           "min_p": 0, "stream": True, "cache_prompt": True, **({"grammar": grammar} if grammar else {}),
                            "chat_template_kwargs": {"enable_thinking": False}}).encode("utf-8")
         req = urllib.request.Request(self.url + "/v1/chat/completions", data=body, headers={"Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=300) as r:
@@ -327,9 +336,10 @@ class Translator:
                 if piece:
                     yield piece
 
-    def chat(self, messages, max_tokens):
+    def chat(self, messages, max_tokens, grammar=KO_GRAMMAR):
         body = json.dumps({"messages": messages, "max_tokens": max_tokens, "temperature": 0.3, "top_p": 0.8, "top_k": 20,
-                           "min_p": 0, "chat_template_kwargs": {"enable_thinking": False}}).encode("utf-8")
+                           "min_p": 0, **({"grammar": grammar} if grammar else {}),
+                           "chat_template_kwargs": {"enable_thinking": False}}).encode("utf-8")
         req = urllib.request.Request(self.url + "/v1/chat/completions", data=body, headers={"Content-Type": "application/json"})
         t0 = time.time()
         with urllib.request.urlopen(req, timeout=900) as r:      # 느린 PC에서도 묶음이 시간 초과로 통째 버려지지 않게

@@ -16,7 +16,7 @@ for ext, mt in ((".js", "text/javascript"), (".mjs", "text/javascript"), (".css"
 app = Flask(__name__)
 setup = {"running": False, "msg": "", "error": ""}
 GAMES_P = os.path.join(BASE, "settings", "games.json")
-CACHE_DIR = os.path.join(BASE, "cache", "tr")
+CACHE_DIR = os.path.join(BASE, "cache", "tr2")      # tr2: 한국어만 나오게 묶은 뒤의 번역 (예전 것엔 일본어·영어가 섞여 있어서 안 씀)
 games = {}
 tr = {"obj": None}
 tr_lock = threading.Lock()
@@ -308,7 +308,7 @@ def tr_stream(gid):
     """대사 한 덩어리 → 한국어를 만들어지는 대로 흘려보냄. 번역해 둔 게 있으면 통째로 바로"""
     d = request.get_json(silent=True) or {}
     item = str(d.get("item") or "")[:2000]
-    ctx = [(str(a)[:300], str(b)[:300]) for a, b in (d.get("ctx") or [])][-3:]
+    ctx = [(str(a)[:300], str(b)[:300]) for a, b in (d.get("ctx") or []) if not JPC.search(str(b))][-6:]   # 앞 대사 6줄 (일본어가 섞인 옛 번역은 빼고)
     c = _cache(gid)
     whole = norm(item)
     ss = sentences(item) or [item]
