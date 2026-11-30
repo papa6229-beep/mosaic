@@ -177,11 +177,17 @@ def hw_decode_ok(src, info):
         return False
     import hashlib
     pf = info.get("pix_fmt") or "yuv420p"
+    # 그래픽카드가 실제로 푸는 형식만 (H.264·H.265·VP9·AV1, 8비트 4:2:0). ProRes·DNxHD 같은 건 그래픽카드가 못 푸는데,
+    # 예전 확인 방법은 ffmpeg가 몰래 CPU로 대신 풀어 '같다'고 나와서 그래픽카드 길로 보냈다가 한 장도 못 읽었음
+    if (info.get("codec") or "").lower() not in ("h264", "hevc", "vp9", "av1") or pf not in ("yuv420p", "yuvj420p", "nv12"):
+        return False
 
     def grab(hw):
-        try:
-            r = subprocess.run([_ff(), "-hide_banner", "-loglevel", "error", *(["-hwaccel", "cuda"] if hw else []), "-i", src,
-                                "-map", "0:v:0", "-frames:v", "12", "-f", "rawvideo", "-pix_fmt", pf, "-"],
+        try:   # 그래픽카드 길: 그래픽카드 메모리에 풀린 프레임을 내려받아야만 성공 (CPU로 대신 풀리면 실패)
+            r = subprocess.run([_ff(), "-hide_banner", "-loglevel", "error",
+                                *(["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"] if hw else []), "-i", src,
+                                "-map", "0:v:0", "-frames:v", "12", *(["-vf", "hwdownload,format=nv12"] if hw else []),
+                                "-f", "rawvideo", "-pix_fmt", pf, "-"],
                                capture_output=True, timeout=120)
             return hashlib.md5(r.stdout).hexdigest() if r.returncode == 0 and r.stdout else None
         except Exception:

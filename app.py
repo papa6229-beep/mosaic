@@ -1662,6 +1662,27 @@ def run_job(jid, src, params):
             ana = _make_ana(src, os.path.join(JOBS, jid))
             table = []
             boxes, all_boxes, exps, n2 = detect_all(src, job, n, px, table, ana)
+            if n2 <= 0 and _hw_for(src):              # 그래픽카드로 한 장도 못 읽었으면 CPU로 처음부터 다시
+                print("  그래픽카드로 영상을 못 읽어서 CPU로 다시 읽어요", flush=True)
+                os.environ["MOSAIC_HWDEC_ON"] = "0"
+                if px is not None:
+                    try:
+                        px.close()
+                    except Exception:
+                        pass
+                    mi0 = media.probe(src)
+                    px = ProxyWriter(os.path.join(JOBS, jid, "proxy.mp4"), *det_size(mi0["W"], mi0["H"]), mi0["fps_str"])
+                if ana is not None:
+                    try:
+                        ana.close()
+                    except Exception:
+                        pass
+                    ana = _make_ana(src, os.path.join(JOBS, jid))
+                table = []
+                boxes, all_boxes, exps, n2 = detect_all(src, job, n, px, table, ana)
+                job["det_how"] = (job.get("det_how") or "").replace("영상 풀기 그래픽카드", "영상 풀기 CPU")
+            if n2 <= 0:
+                raise RuntimeError("영상을 한 장도 읽지 못했어요 — 영상 파일이 열리는지 확인해 주세요")
             _finish_ana(ana, os.path.join(JOBS, jid), n2)
             subs_later = False
             if params.get("subs") == "1":                   # 자막은 그래픽카드가 비는 지금부터 뒤에서 같이 만듦
