@@ -2574,7 +2574,7 @@ def jobs_list():
                 r = json.load(open(rp, encoding="utf-8"))
                 sp = os.path.join(d, "subs.json")
                 out.append({"jid": jid, "name": os.path.basename(r["src"]), "t": os.path.getmtime(rp),
-                            "sec": round(r["n"] / r["fps"], 1), "edited": os.path.exists(os.path.join(d, "edits.json")),
+                            "sec": round(r["n"] / r["fps"], 1), "edited": _has_edits(d),
                             "subs": os.path.exists(sp), "mode": r.get("mode", "blur")})
             except Exception:
                 pass
@@ -2722,6 +2722,15 @@ def _audio_job(jid, src, px, dst):
     except Exception:
         traceback.print_exc()
         audio_state[jid] = -1
+
+
+def _has_edits(d):
+    """검수에서 실제로 고친 게 있는지 (검수 화면을 열기만 해도 빈 고침 파일이 생겨서 파일이 있는지만으로는 안 됨)"""
+    try:
+        e = json.load(open(os.path.join(d, "edits.json"), encoding="utf-8"))
+        return bool(e.get("segs") or e.get("added"))
+    except Exception:
+        return False
 
 
 def _blurred_out(d, r):
