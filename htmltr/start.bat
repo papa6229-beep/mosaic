@@ -15,7 +15,12 @@ if not exist tmp mkdir tmp
 echo Checking for updates ...
 python\python.exe tools\update.py update
 echo Starting ... browser will open.
-start "" http://127.0.0.1:7880
+rem Open in Chrome if installed (even if Edge is the Windows default), else the default browser
+set "CHROME="
+if exist "%ProgramFiles%\Google\Chrome\Application\chrome.exe" set "CHROME=%ProgramFiles%\Google\Chrome\Application\chrome.exe"
+if not defined CHROME if exist "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe" set "CHROME=%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"
+if not defined CHROME if exist "%LocalAppData%\Google\Chrome\Application\chrome.exe" set "CHROME=%LocalAppData%\Google\Chrome\Application\chrome.exe"
+if defined CHROME (start "" "%CHROME%" http://127.0.0.1:7880) else (start "" http://127.0.0.1:7880)
 python\python.exe web.py
 if errorlevel 1 pause
 exit /b 0
