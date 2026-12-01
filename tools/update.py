@@ -12,8 +12,45 @@ PY = sys.executable
 UA = {"User-Agent": "mosaic-generator"}
 
 
+def _ssl_os():
+    """인터넷 보안 인증서를 윈도우 방식(브라우저와 같은 방식)으로 확인하게 함.
+    파이썬 기본 방식은 윈도우에 미리 저장된 인증서만 봐서, 회사 보안 프로그램이 끼어 있거나 인증서를 아직 안 받아 둔 PC에서는
+    'CERTIFICATE_VERIFY_FAILED'로 막힘 (브라우저·curl은 되는데 프로그램만 안 되는 경우)"""
+    for mod in ("truststore", "pip._vendor.truststore"):
+        try:
+            __import__(mod)
+            sys.modules[mod].inject_into_ssl()
+            return True
+        except Exception:
+            pass
+    return False
+
+
+_SSL_OS = _ssl_os()
+
+
 def _get(url, timeout=60):
-    return urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout).read()
+    req = urllib.request.Request(url, headers=UA)
+    try:
+        return urllib.request.urlopen(req, timeout=timeout).read()
+    except Exception as e:
+        if "CERTIFICATE_VERIFY" not in str(e):
+            raise
+    import ssl                                            # 그래도 안 되면 파이썬 꾸러미에 든 인증서 목록으로 한 번 더
+    for mod in ("certifi", "pip._vendor.certifi"):
+        try:
+            __import__(mod)
+            ctx = ssl.create_default_context(cafile=sys.modules[mod].where())
+            return urllib.request.urlopen(req, timeout=timeout, context=ctx).read()
+        except Exception as e2:
+            last = e2
+    try:                                                  # 마지막: 윈도우 curl (설치 중 다른 파일을 받은 그 방법)
+        r = subprocess.run(["curl", "-sS", "-L", "--fail", "-A", "mosaic-updater", url], capture_output=True, timeout=timeout * 5)
+        if r.returncode == 0 and r.stdout:
+            return r.stdout
+    except Exception:
+        pass
+    raise last
 
 
 def latest_sha():

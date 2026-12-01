@@ -10,3 +10,4 @@ onnx
 onnx2torch
 pillow
 pystray
+truststore

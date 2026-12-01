@@ -4,6 +4,7 @@
  - 영상 전체 위치를 시간순으로 다듬기 (점멸/크기 흔들림 방지)
  - 주변 피부색으로 채운 뒤 부드러운 블러로 덮기 -> 원본과 같은 형식(압축 방식·화질·소리 트랙)으로 저장
 """
+import sslfix  # noqa: F401  (인증서 확인을 윈도우 방식으로 — 맨 먼저)
 import os, collections, sys, json, time, uuid, threading, subprocess, traceback, urllib.request, hashlib, shutil, re
 import numpy as np
 import cv2
@@ -2345,7 +2346,10 @@ def _prefetch_asr_models(job):
     """받아쓰기 모델들을 미리 받음 (WhisperJAV가 첫 작업 때 받는 것과 같은 저장 위치)"""
     import subs
     py = subs.ensure_whisperjav(job)
-    code = ("from huggingface_hub import snapshot_download as s\n"
+    code = ("import sys\n"
+            "for m in ('truststore', 'pip._vendor.truststore'):\n"
+            "    try:\n        __import__(m); sys.modules[m].inject_into_ssl(); break\n    except Exception: pass\n"
+            "from huggingface_hub import snapshot_download as s\n"
             "for m in ('jaykwok/Qwen3-ASR-1.7B-JA-Anime-Galgame','Qwen/Qwen3-ForcedAligner-0.6B','litagin/anime-whisper'):\n"
             "    print('받는 중', m, flush=True); s(m)\n")
     env = dict(os.environ, HF_HUB_DISABLE_XET="1")

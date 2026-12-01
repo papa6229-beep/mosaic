@@ -7,6 +7,7 @@
 - 번역: Qwen3.5 9B (검열 해제판) 를 llama.cpp(Vulkan 판)로 이 PC 안에서 돌림
 - 결과: 작업 폴더의 subs.json  [{"start": 초, "end": 초, "src": 원문, "alt": 2차 원문(다를 때만), "ko": 한국어, "lang": "ja"}]
 """
+import sslfix  # noqa: F401  (인증서 확인을 윈도우 방식으로 — 맨 먼저)
 import os, re, json, time, subprocess, threading, urllib.request, zipfile, shutil, traceback
 
 # 모델 받는 새 방식(hf-xet)이 일부 인터넷 환경에서 멈춘 채 안 끝나는 문제 → 일반 방식으로 받음
