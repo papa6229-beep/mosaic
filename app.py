@@ -2417,7 +2417,7 @@ def _prefetch_asr_models(job):
             "from huggingface_hub import snapshot_download as s\n"
             "for m in ('jaykwok/Qwen3-ASR-1.7B-JA-Anime-Galgame','Qwen/Qwen3-ForcedAligner-0.6B','litagin/anime-whisper'):\n"
             "    print('받는 중', m, flush=True); s(m)\n")
-    env = dict(os.environ, HF_HUB_DISABLE_XET="1")
+    env = dict(os.environ, HF_HUB_DISABLE_XET="1", **subs.ssl_env())      # 회사 보안 프로그램이 끼어 있는 PC에서도 받게
     p = subprocess.Popen([py, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, text=True, encoding="utf-8", errors="ignore")
     for line in p.stdout:
         if line.startswith("받는 중"):
@@ -2461,7 +2461,7 @@ def run_setup(what):
         st.update(pct=100, msg="준비 끝 — 바로 작업할 수 있어요")
     except Exception as e:
         traceback.print_exc()
-        st["error"] = str(e)[:300]
+        st["error"] = str(e)[:500]
     finally:
         done["asked"] = True
         os.makedirs(os.path.dirname(SETUP_P), exist_ok=True)

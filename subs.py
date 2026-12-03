@@ -19,7 +19,47 @@ MODELS = os.path.join(ROOT, "models")
 # ---- 받아쓰기 프로그램 (WhisperJAV) — 이 판으로 고정 (같은 결과가 나오게)
 WJ_VER = "1.10.2"
 WJ_URL = f"https://github.com/meizhong986/WhisperJAV/releases/download/v{WJ_VER}/WhisperJAV-{WJ_VER}-Windows-x86_64.exe"
-WJ_DIR = os.path.join(ROOT, "tools", "whisperjav")       # 우리 폴더 안에 조용히 설치
+WJ_DIR_OLD = os.path.join(ROOT, "tools", "whisperjav")   # 예전 설치 위치 (이미 깔린 PC는 그대로 씀)
+
+
+def _plain(p):
+    """영문·숫자로만 된, 띄어쓰기 없는 경로인지 (WhisperJAV 공식 안내: 띄어쓰기 피하기, 일부 기능은 영문 폴더만 됨)"""
+    return all(ord(c) < 128 for c in p) and " " not in p
+
+
+# 우리 폴더 경로에 한글·띄어쓰기가 있으면(예: D:\모자이크생성기) 같은 드라이브의 영문 폴더에 설치 (C 드라이브는 안 씀)
+WJ_DIR = WJ_DIR_OLD if _plain(WJ_DIR_OLD) or os.name != "nt" else os.path.splitdrive(ROOT)[0] + "\\mosaic_tools\\whisperjav"
+
+
+def ssl_env():
+    """WhisperJAV(설치·모델 받기)도 인터넷 인증서를 윈도우 방식까지 같이 보게 하는 설정.
+    회사 보안 프로그램이 인터넷 연결에 끼어드는 PC(방송본부)에서는 파이썬 기본 인증서 목록만 보면 'CERTIFICATE_VERIFY_FAILED'로 막힘
+    → 윈도우에 저장된 인증서 + 파이썬 기본 목록을 한 파일로 합쳐서 넘김. 실패하면 아무것도 안 바꿈"""
+    env = {"UV_NATIVE_TLS": "1"}                         # uv(패키지 받는 도구): 윈도우 인증서 사용
+    try:
+        import ssl
+        pem = os.path.join(ROOT, "settings", "ca_all.pem")
+        if not os.path.exists(pem) or time.time() - os.path.getmtime(pem) > 86400:
+            parts = []
+            try:
+                import certifi
+                parts.append(open(certifi.where(), encoding="ascii", errors="ignore").read())
+            except Exception:
+                pass
+            if os.name == "nt":
+                for store in ("ROOT", "CA"):
+                    for der, enc, trust in ssl.enum_certificates(store):
+                        if enc == "x509_asn":
+                            parts.append(ssl.DER_cert_to_PEM_cert(der))
+            if parts:
+                os.makedirs(os.path.dirname(pem), exist_ok=True)
+                open(pem + ".new", "w", encoding="ascii", errors="ignore").write("\n".join(parts))
+                os.replace(pem + ".new", pem)
+        if os.path.exists(pem):
+            env.update({"SSL_CERT_FILE": pem, "REQUESTS_CA_BUNDLE": pem, "CURL_CA_BUNDLE": pem, "PIP_CERT": pem})
+    except Exception as e:
+        print("인증서 묶음 만들기 실패 (그대로 진행):", e, flush=True)
+    return env
 # 받아쓰기 힌트: 이 말들 쪽으로 더 잘 알아듣게 (Qwen3-ASR context). AV에 자주 나오는 말 + 전에 잘못 들었던 말
 JA_CONTEXT = ("アダルトビデオの会話。よく出る言葉: 気持ちいい、気持ちよすぎる、イク、イッちゃう、イキそう、見ちゃう、見ちゃおうかな、"
               "見てもいいですか、恥ずかしい、我慢できない、ダメ、すごい、すごく、大丈夫、触って、舐めて、入れて、動いて、"
@@ -173,9 +213,33 @@ def extract_audio(src, wav, job=None, ss=None, t=None):
 # ---------------- 받아쓰기 (WhisperJAV) ----------------
 def _wj_python():
     """설치된 WhisperJAV 의 python.exe (우리 폴더 → 사용자가 따로 깐 기본 위치 순)"""
-    c = [os.environ.get("WJ_PYTHON", ""), os.path.join(WJ_DIR, "python.exe"),
+    c = [os.environ.get("WJ_PYTHON", ""), os.path.join(WJ_DIR_OLD, "python.exe"), os.path.join(WJ_DIR, "python.exe"),
          os.path.join(os.environ.get("LOCALAPPDATA", ""), "WhisperJAV", "python.exe")]
-    return next((x for x in c if x and os.path.exists(x)), None)
+    return next((x for x in c if x and os.path.exists(x) and _wj_ok(os.path.dirname(x))), None)
+
+
+def _wj_ok(d):
+    """설치가 끝까지 된 WhisperJAV 인지 (중간에 실패하면 python.exe 만 있고 프로그램은 없음)"""
+    if any(f.startswith("INSTALLATION_FAILED") or f.startswith("INSTALLATION_STOPPED") for f in os.listdir(d)):
+        return False
+    return os.path.exists(os.path.join(d, "Scripts", "whisperjav.exe")) or \
+        os.path.isdir(os.path.join(d, "Lib", "site-packages", "whisperjav"))
+
+
+def _wj_fail_reason(d):
+    """설치가 안 됐을 때 이유: 설치 프로그램이 남긴 실패 이유 파일 → 설치 기록 끝부분"""
+    try:
+        for f in os.listdir(d):
+            if f.startswith("INSTALLATION_FAILED") or f.startswith("INSTALLATION_STOPPED"):
+                return open(os.path.join(d, f), encoding="utf-8", errors="ignore").read().strip()[-600:]
+        for f in os.listdir(d):
+            if f.startswith("install_log"):
+                ls = [l for l in open(os.path.join(d, f), encoding="utf-8", errors="ignore").read().splitlines() if l.strip()]
+                bad = [l for l in ls if re.search(r"error|fail|certificate|ssl|timed? ?out|denied", l, re.I)]
+                return " / ".join((bad or ls)[-4:])[-600:]
+    except Exception:
+        pass
+    return ""
 
 
 def _driver_ok():
@@ -201,19 +265,24 @@ def ensure_whisperjav(job=None):
         raise RuntimeError(f"그래픽카드 드라이버가 오래됐어요({ver}). nvidia.com/drivers 에서 최신 드라이버(580 이상)를 "
                            "설치하고 컴퓨터를 다시 켠 뒤 다시 눌러 주세요")
     os.makedirs(os.path.dirname(WJ_DIR), exist_ok=True)
+    if os.path.isdir(WJ_DIR):                                # 지난번에 중간까지만 깔린 것은 지우고 처음부터
+        shutil.rmtree(WJ_DIR, ignore_errors=True)
     exe = os.path.join(os.path.dirname(WJ_DIR), f"WhisperJAV-{WJ_VER}-setup.exe")
     if not os.path.exists(exe):
         _download(WJ_URL, exe, job, "받아쓰기 프로그램(WhisperJAV) 설치 파일")
     _log(job, "받아쓰기 프로그램(WhisperJAV) 설치 중 — 처음 한 번만, 10~30분 걸려요", 1)
     t0 = time.time()
-    p = subprocess.Popen([exe, "/S", "/D=" + WJ_DIR])         # /D 는 맨 끝, 따옴표 없이 (설치 프로그램 규칙)
+    p = subprocess.Popen([exe, "/S", "/D=" + WJ_DIR], env={**os.environ, **ssl_env()})   # /D 는 맨 끝, 따옴표 없이 (설치 프로그램 규칙)
     while p.poll() is None:
         time.sleep(5)
         m = int((time.time() - t0) // 60)
         _log(job, f"받아쓰기 프로그램(WhisperJAV) 설치 중 — 처음 한 번만, 10~30분 걸려요 (지금 {m}분째)", 1)
     py = _wj_python()
     if not py:
-        raise RuntimeError("받아쓰기 프로그램(WhisperJAV) 설치가 끝나지 않았어요. 다시 눌러 주세요")
+        why = _wj_fail_reason(WJ_DIR) if os.path.isdir(WJ_DIR) else "설치 폴더가 만들어지지 않았어요 (백신 프로그램이 막았을 수 있어요)"
+        print(f"WhisperJAV 설치 실패 (설치 프로그램 끝 코드 {p.returncode}, 폴더 {WJ_DIR}):", why, flush=True)
+        raise RuntimeError("받아쓰기 프로그램(WhisperJAV) 설치가 끝나지 않았어요. 다시 눌러 주세요"
+                           + (f" — 이유: {why[:300]}" if why else f" (설치 프로그램 끝 코드 {p.returncode})"))
     try:
         os.remove(exe)
     except OSError:
@@ -302,6 +371,7 @@ def _run_wj(wav, args, out, job, p0, p1, label="말 받아 적는 중"):
             env["TEMP"] = env["TMP"] = wtmp
         except OSError:
             pass
+    env.update(ssl_env())                    # 받아쓰기 모델 처음 받을 때도 같은 인증서 문제가 있어서
     log = os.path.join(out, "whisperjav_log.txt")
     cmd = [py, "-m", "whisperjav.main", wav, *args, "--output-dir", out, "--log-file", log]
     two = "--ensemble" in args
