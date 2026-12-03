@@ -500,6 +500,50 @@ def analysis_step(fps):
         return 1
 
 
+def out_step(fps):
+    """결과 영상을 몇 장마다 한 장씩 남길지: 방송본부 납품은 30프레임 → 1초에 40장 넘는 영상(60fps)은 2장에 1장 (해상도·형식은 그대로)"""
+    try:
+        return 2 if float(fps) > 40 and os.environ.get("MOSAIC_KEEP_FPS") != "1" else 1
+    except Exception:
+        return 1
+
+
+def _out_fr(fps_str, D):
+    """결과 영상의 초당 장수 글자 (60000/1001 → 30000/1001)"""
+    f = Fraction(fps_str) / D
+    return f"{f.numerator}/{f.denominator}"
+
+
+def _halve_enc(enc, D, info):
+    """장수를 줄여 저장할 때 압축 설정 맞추기: 장면 묶음(-g)은 같은 초 길이로, DNxHD(옛 방식)는 초당 장수에 맞는 비트레이트로"""
+    if D == 1:
+        return list(enc)
+    enc = list(enc)
+    for i_ in range(len(enc) - 1):
+        if enc[i_] == "-g":
+            enc[i_ + 1] = str(max(1, int(enc[i_ + 1]) // D))
+    if (info.get("codec") or "").lower() == "dnxhd" and "-b:v" in enc:
+        i_ = enc.index("-b:v")
+        enc[i_ + 1] = str(int(enc[i_ + 1]) // D)
+    return enc
+
+
+def _save_enc(src):
+    """결과 저장 설정 (원본과 같은 압축 방식·화질, 60fps면 30fps) → (정보, 픽셀 형식, 압축 인자, 설명, 그래픽카드 압축, D, 결과 초당 장수)"""
+    info = media.probe(src)
+    fmt = media.compose_fmt(info)
+    enc, desc = media.encode_args(info, fmt)
+    genc = media.gpu_encode_args(info, fmt)             # 원본이 H.264/H.265면 그래픽카드로 압축 (같은 비트레이트)
+    if genc:
+        enc, desc = genc, desc + " · 그래픽카드 압축"
+    elif media.GPU_ENC_WHY:
+        desc += " · CPU 압축 (" + media.GPU_ENC_WHY + ")"
+    D = out_step(Fraction(info["fps_str"]))              # 60fps 원본은 30fps로 저장 (방송본부 납품 기준, 해상도·형식은 그대로)
+    enc = _halve_enc(enc, D, info)
+    ofr = _out_fr(info["fps_str"], D)
+    return info, fmt, enc, desc, genc, D, ofr
+
+
 # ---------------- 2단계: 덮기 + 저장 ----------------
 PART = 600    # 저장 조각 하나의 프레임 수 (약 20초). 수정본은 바뀐 조각만 다시 만듦
 WARMUP = 30   # 조각 앞부분에서 미리 돌려 두는 프레임 수 (앞 조각과 블러가 자연스럽게 이어지게)
@@ -794,6 +838,7 @@ def _paint_worker(src, runs, count, W, H, fps, params, mi, subs, counter, q):
             ov = subrender.Overlay(subs["cues"], W, H, fps, subs.get("style"))
         made = {}
         tm = {"read": 0.0, "paint": 0.0, "write": 0.0}         # 어디서 시간이 드는지 (영상 풀기 / 블러 그리기 / 압축에 넘기기)
+        D = mi.get("D", 1)                                     # 결과는 D장에 한 장만 (60fps → 30fps)
         for start, cnt, ells, polys, parts in runs:
             w0 = max(0, start - WARMUP)
             dec = Dec(src, w0, start + cnt - w0, W, H, fps, fmt, fsz, t0=mi["t0"], table=mi.get("table"))
@@ -821,10 +866,11 @@ def _paint_worker(src, runs, count, W, H, fps, params, mi, subs, counter, q):
                     else:
                         cont = ["-f", "nut"]
                     st["out"] = subprocess.Popen([ffmpeg_exe(), "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", fmt,
-                                                  "-s", f"{W}x{H}", "-r", mi["fps_str"], *mi["inp"], "-i", "-", *mi["enc"], "-threads", "2",
+                                                  "-s", f"{W}x{H}", "-r", mi.get("ofr", mi["fps_str"]), *mi["inp"], "-i", "-", *mi["enc"], "-threads", "2",
                                                   *cont, path + ".tmp"], stdin=subprocess.PIPE, stderr=subprocess.PIPE)
                 try:
-                    st["out"].stdin.write(b_)
+                    if st["expect"] % D == 0:                 # 결과에 남는 장만 압축기에 넘김
+                        st["out"].stdin.write(b_)
                 except (BrokenPipeError, OSError):
                     raise RuntimeError("조각 저장 실패: " + st["out"].stderr.read().decode("utf-8", "ignore")[-400:])
                 st["expect"] += 1
@@ -846,6 +892,9 @@ def _paint_worker(src, runs, count, W, H, fps, params, mi, subs, counter, q):
                     continue
                 if i >= start + cnt:
                     break
+                if i >= start and i % D and i + 1 < start + cnt:   # 결과에서 빠지는 장은 그리지 않음 (빈자리 채우기용으로만 남김)
+                    data = buf if data is None else data
+                    continue
                 _t = time.time()
                 yf = media.YuvFrame(buf, fmt, W, H, mi["matrix"], mi["range"])
                 changed = P.paint_yuv(yf, ells[j] if j < len(ells) else [], polys[j] if j < len(polys) else [])
@@ -892,6 +941,9 @@ def _ovl_cmd(src, ps, pc, mi, W, H, box, mode, path):
     hw = _hw_for(src)
     gpu = mode != "cpu"
     on_gpu = mode in ("g_yuv", "g_nv12")              # 압축기에 그래픽카드 프레임을 바로 넘김
+    D = mi.get("D", 1)
+    ofr = mi.get("ofr", fr)                            # 결과 초당 장수 (60fps 원본 → 30fps)
+    oc = (pc + D - 1) // D                             # 이 조각에서 결과에 남는 장 수
     enc = list(mi["enc"])
     if on_gpu:
         i_ = 0
@@ -903,22 +955,24 @@ def _ovl_cmd(src, ps, pc, mi, W, H, box, mode, path):
     cmd = [ffmpeg_exe(), "-y", "-hide_banner", "-loglevel", "error", "-copyts",
            *(["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"] if gpu else (["-hwaccel", "cuda"] if hw else [])),
            *(["-ss", f"{ss:.6f}"] if ss > 0 else []), "-i", src]
-    main = f"[0:v]trim=start={T0:.6f},setpts=N/({fr})/TB"
+    otb = "/".join(reversed(ofr.split("/"))) if "/" in ofr else f"1/{ofr}"
+    # 시각은 정수로 (N/(30000/1001)/TB 같은 소수 계산은 가끔 1 모자라게 잘려서 덮개가 한 장씩 밀렸음)
+    main = f"[0:v]trim=start={T0:.6f}" + (f",select=not(mod(n\\,{D}))" if D > 1 else "") + f",settb={otb},setpts=N"
     tail = {"g_yuv": "", "g_nv12": ",scale_cuda=format=nv12", "g_dl": ",hwdownload,format=yuv420p", "cpu": ""}[mode]
     if box is None:                                   # 이 조각엔 블러가 없음: 그대로 다시 압축만
         fc = main + ({"g_dl": ",hwdownload,format=nv12"}.get(mode, "")) + "[v]"
     else:
         x0, y0, x1, y1 = box
-        cmd += ["-f", "rawvideo", "-pix_fmt", "yuva420p", "-s", f"{x1 - x0}x{y1 - y0}", "-r", fr, "-i", "-"]
+        cmd += ["-f", "rawvideo", "-pix_fmt", "yuva420p", "-s", f"{x1 - x0}x{y1 - y0}", "-r", ofr, "-i", "-"]
         if gpu:
-            fc = (main + ",scale_cuda=format=yuv420p[m];[1:v]setpts=N/(" + fr + ")/TB,hwupload_cuda[o];"
+            fc = (main + ",scale_cuda=format=yuv420p[m];[1:v]settb=" + otb + ",setpts=N,hwupload_cuda[o];"
                   f"[m][o]overlay_cuda=x={x0}:y={y0}{tail}[v]")
         else:
-            fc = (main + ",format=yuv420p[m];[1:v]setpts=N/(" + fr + ")/TB[o];"
+            fc = (main + ",format=yuv420p[m];[1:v]settb=" + otb + ",setpts=N[o];"
                   f"[m][o]overlay=x={x0}:y={y0}:format=yuv420:alpha=straight:eof_action=repeat[v]")
     ofs = 10 + float(ps / Fraction(fr))
     cont = ["-output_ts_offset", f"{ofs:.9f}", "-muxdelay", "0", "-muxpreload", "0", "-f", "mpegts"] if path.endswith(".ts") else ["-f", "nut"]
-    cmd += ["-filter_complex", fc, "-map", "[v]", "-frames:v", str(pc), "-fps_mode", "passthrough", *enc, *cont, path + ".tmp"]
+    cmd += ["-filter_complex", fc, "-map", "[v]", "-frames:v", str(oc), "-fps_mode", "passthrough", *enc, *cont, path + ".tmp"]
     return cmd
 
 
@@ -943,6 +997,7 @@ def _ovl_paint_worker(src, parts, count, W, H, fps, params, mi, gpu, counter, q)
             vf_l, extra = f"scale={Wl}:{Hl}:flags=area", False
         made, tm = {}, {"read": 0.0, "paint": 0.0, "write": 0.0}
         modes = list(OVL_MODES if gpu else ("cpu",))     # 되는 방식이 나올 때까지 앞에서부터
+        D = mi.get("D", 1)                               # 결과는 D장에 한 장만 (60fps → 30fps)
 
         def scale_e(e):
             c = [e[0][0] * sx_, e[0][1] * sy_]
@@ -992,7 +1047,8 @@ def _ovl_paint_worker(src, parts, count, W, H, fps, params, mi, gpu, counter, q)
                     expect = ps
 
                     def send():
-                        enc.stdin.write(memoryview(pbuf))
+                        if expect % D == 0:                     # 결과에 남는 장의 덮개만 넘김
+                            enc.stdin.write(memoryview(pbuf))
                         with counter.get_lock():
                             counter.value += 1
 
@@ -1007,6 +1063,8 @@ def _ovl_paint_worker(src, parts, count, W, H, fps, params, mi, gpu, counter, q)
                             continue
                         if i >= ps + pc:
                             break
+                        if i >= ps and i % D:                    # 결과에서 빠지는 장은 덮개를 계산하지 않음
+                            continue
                         _t = time.time()
                         j = i - w0
                         es = ells[j] if j < len(ells) else []
@@ -1085,7 +1143,7 @@ def _ovl_paint_worker(src, parts, count, W, H, fps, params, mi, gpu, counter, q)
                 rc = enc.wait()
                 time.sleep(0.05)
                 e_txt = (err[0] if err else b"").decode("utf-8", "ignore")
-                ok_ = rc == 0 and not broken and os.path.exists(path + ".tmp") and _count_frames(path + ".tmp") == pc
+                ok_ = rc == 0 and not broken and os.path.exists(path + ".tmp") and _count_frames(path + ".tmp") == (pc + D - 1) // D
                 if ok_:
                     os.replace(path + ".tmp", path)
                     made[idx] = pc
@@ -1384,16 +1442,11 @@ def paint_save(src, ells, polys, dst, job, n, W, H, fps, params, p0=77, p1=99, t
     실제로 저장한 파일 경로를 times["out_path"]에 남김"""
     times = times if times is not None else {}
     t0 = time.time()
-    info = media.probe(src)
-    fmt = media.compose_fmt(info)
-    enc, desc = media.encode_args(info, fmt)
-    genc = media.gpu_encode_args(info, fmt)             # 원본이 H.264/H.265면 그래픽카드로 압축 (같은 비트레이트)
-    if genc:
-        enc, desc = genc, desc + " · 그래픽카드 압축"
-    elif media.GPU_ENC_WHY:
-        desc += " · CPU 압축 (" + media.GPU_ENC_WHY + ")"
+    info, fmt, enc, desc, genc, D, ofr = _save_enc(src)
     mi = {"compose": fmt, "enc": enc, "inp": media.input_args(info), "fps_str": info["fps_str"], "matrix": info["matrix"],
-          "range": info["range"], "t0": info.get("t0", 0.0), "table": _load_table(os.path.dirname(dst))}
+          "range": info["range"], "t0": info.get("t0", 0.0), "table": _load_table(os.path.dirname(dst)), "D": D, "ofr": ofr}
+    if D > 1:
+        desc += f" · 초당 {float(Fraction(ofr)):.2f}장으로 저장 (원본 {float(Fraction(info['fps_str'])):.2f}장)"
     times["out_fmt"] = desc
     d = os.path.dirname(dst)
     pd = os.path.join(d, "parts")
@@ -1407,7 +1460,7 @@ def paint_save(src, ells, polys, dst, job, n, W, H, fps, params, p0=77, p1=99, t
     paths = [os.path.join(pd, f"part{k:05d}" + (".ts" if stream else ".nut")) for k in range(len(bounds))]
     pk = {k: params.get(k) for k in ("SCALE", "BLUR_FRAC", "FEATHER_W", "HAIR", "HAIR_REACH")}   # 그리기에 쓰는 설정 (처음 만들 때와 수정본에서 같은 것만)
     import cover2
-    sig = json.dumps([re.sub(r" \(.*\)$", "", desc), enc, pk, W, H, n, PART, WARMUP, cover2.BLUR_V2, cover2.FEATHER_W, stream], default=str)   # 블러 방식이 바뀌면 예전 조각을 다시 쓰지 않음
+    sig = json.dumps([re.sub(r" \(.*\)$", "", desc), enc, pk, W, H, n, PART, WARMUP, cover2.BLUR_V2, cover2.FEATHER_W, stream, D], default=str)   # 블러 방식이 바뀌면 예전 조각을 다시 쓰지 않음
 
     def _j(o):
         return o.tolist() if hasattr(o, "tolist") else str(o)
@@ -1436,7 +1489,7 @@ def paint_save(src, ells, polys, dst, job, n, W, H, fps, params, p0=77, p1=99, t
             pass
     times["parts"] = len(bounds)
     times["reused"] = len(bounds) - len(dirty)
-    if params.get("FAST_SAVE") and (info.get("codec") or "").lower() in INTRA_CODECS and dirty:
+    if params.get("FAST_SAVE") and (info.get("codec") or "").lower() in INTRA_CODECS and dirty and D == 1:   # 장수를 줄일 땐 그대로 복사가 안 됨
         # 블러 없는 조각은 다시 압축하지 않고 원본을 그대로 복사 (장면마다 따로 저장되는 형식만: 잘라도 화질·장면이 그대로)
         cues = (subs or {}).get("cues", [])
         def blank(k):
@@ -1560,7 +1613,7 @@ def paint_save(src, ells, polys, dst, job, n, W, H, fps, params, p0=77, p1=99, t
     with open(lst, "w", encoding="utf-8") as fp:      # 조각마다 길이를 적어 줌 → 이어 붙인 곳에서 시간이 1프레임씩 밀리지 않음
         for k, s_ in enumerate(paths):
             fp.write("file '" + s_.replace("\\", "/").replace("'", "'\\''") + "'\n")
-            fp.write(f"duration {float(bounds[k][1] / fr):.9f}\n")
+            fp.write(f"duration {float(((bounds[k][1] + D - 1) // D) / Fraction(ofr)):.9f}\n")
     base = os.path.splitext(out_main)[0]                     # (위에서 정한 결과 저장 경로)
     tmpv = base + "_v.mov"
     tries = [(base + media.out_ext(info), False), (base + media.out_ext(info), True), (base + ".mov", False), (base + ".mkv", False)]
@@ -1574,7 +1627,7 @@ def paint_save(src, ells, polys, dst, job, n, W, H, fps, params, p0=77, p1=99, t
             vin = ["-f", "concat", "-safe", "0", "-i", lst]
         r = _run_prog([ffmpeg_exe(), "-y", "-loglevel", "error", *vin, "-i", src,
                        "-map", "0:v", "-map", "1:a?", "-c", "copy",
-                       *(["-r", info["fps_str"]] if out.lower().endswith(".mxf") else []),   # 이어 붙인 영상의 초당 프레임을 MXF에 정확히 적음 (안 적으면 2배로 적혀 길이가 반이 됨)
+                       *(["-r", ofr] if out.lower().endswith(".mxf") else []),   # 이어 붙인 영상의 초당 프레임을 MXF에 정확히 적음 (안 적으면 2배로 적혀 길이가 반이 됨)
                        *media.mux_args(info, out), out], float(n / fr), job, "조각 이어 붙이고 원본 소리 트랙 붙이는 중")
         if r.returncode == 0:
             break
@@ -2061,6 +2114,18 @@ def _final_path(d, path):
         stem, ext = os.path.splitext(os.path.basename(path))
         p = os.path.join(od, f"{stem}_{os.path.basename(d)[:6]}{ext}")
     return p
+
+
+def _note_cut(d, p, on):
+    """컷 편집이 들어간 결과 영상 목록 (시간이 원본과 달라서 자막 화면 미리보기에는 안 씀)"""
+    f = os.path.join(d, "cut_outs.json")
+    try:
+        mine = json.load(open(f, encoding="utf-8"))
+    except Exception:
+        mine = []
+    p = os.path.abspath(p)
+    mine = [x for x in mine if x != p] + ([p] if on else [])
+    json.dump(mine, open(f, "w", encoding="utf-8"), ensure_ascii=False)
 
 
 def _note_out(d, p):
@@ -2565,7 +2630,23 @@ def review_subs_srt(jid):
     lines = json.load(open(p, encoding="utf-8")).get("lines", [])
     field = "src" if request.args.get("field") == "src" else "ko"
     r = json.load(open(os.path.join(d, "review.json"), encoding="utf-8"))
-    name = os.path.splitext(os.path.basename(r["src"]))[0] + ("_원문" if field == "src" else "_한국어") + ".srt"
+    tag = ""
+    try:                                              # 검수에서 구간을 빼거나 영상을 끼워 넣었으면 그 결과 영상 시간에 맞춤 (?raw=1 이면 원본 시간 그대로)
+        import cutedit
+        cut = (json.load(open(os.path.join(d, "edits.json"), encoding="utf-8")).get("cut") or {})
+        if request.args.get("raw") != "1" and cutedit.has_cut(cut, r["n"]):
+            fs = media._fps_str(r["fps"])
+            D = out_step(r["fps"])
+            mp = cutedit.time_map(cut, r["n"], fs, D, _out_fr(fs, D))
+            moved = []
+            for l in lines:
+                sp = mp.span(l["start"], l["end"])
+                if sp and not l.get("del"):
+                    moved.append(dict(l, start=sp[0], end=sp[1]))
+            lines, tag = moved, "_편집반영"
+    except Exception as e:
+        print("자막 시간 맞추기 실패 (원본 시간으로 저장):", e, flush=True)
+    name = os.path.splitext(os.path.basename(r["src"]))[0] + ("_원문" if field == "src" else "_한국어") + tag + ".srt"
     out = os.path.join(d, name)
     open(out, "w", encoding="utf-8-sig").write(subs.to_srt(lines, field))     # 윈도우 프로그램이 한글을 잘 읽게 BOM 붙임
     return send_file(out, as_attachment=True, download_name=name, mimetype="application/x-subrip")
@@ -2753,7 +2834,8 @@ def _has_edits(d):
     """검수에서 실제로 고친 게 있는지 (검수 화면을 열기만 해도 빈 고침 파일이 생겨서 파일이 있는지만으로는 안 됨)"""
     try:
         e = json.load(open(os.path.join(d, "edits.json"), encoding="utf-8"))
-        return bool(e.get("segs") or e.get("added"))
+        c = e.get("cut") or {}
+        return bool(e.get("segs") or e.get("added") or c.get("cuts") or c.get("ins"))
     except Exception:
         return False
 
@@ -2773,6 +2855,11 @@ def _blurred_out(d, r):
             stem = os.path.splitext(os.path.basename(p))[0]
             if os.path.exists(p) and not stem.endswith("_sub") and "_sub_" not in stem:
                 c.append(p)
+    except Exception:
+        pass
+    try:                                              # 구간을 빼거나 영상을 끼워 넣은 결과는 시간이 달라서 자막 미리보기에 못 씀
+        cut = {os.path.normcase(os.path.abspath(x)) for x in json.load(open(os.path.join(d, "cut_outs.json"), encoding="utf-8"))}
+        c = [x for x in c if os.path.normcase(os.path.abspath(x)) not in cut]
     except Exception:
         pass
     return max(c, key=os.path.getmtime) if c else None
@@ -2799,7 +2886,7 @@ def review_video_status(jid):
 
             def go(k=key, s=bo, dst=pb):
                 try:
-                    _proxy_job(k, s, dst, r["n"])
+                    _proxy_job(k, s, dst, r["n"] // out_step(r["fps"]))   # 결과 영상은 30fps라 장 수가 반
                 finally:
                     _proxy_busy[k] = False
             threading.Thread(target=go, daemon=True).start()
@@ -2885,6 +2972,56 @@ def review_frame(jid, f):
     return Response(buf.tobytes(), mimetype="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
+CLIPS = os.path.join(BASE, "clips")      # 공통 영상(오프닝·클로징·중간 삽입) 모아 두는 곳 — 한 번 올리면 모든 작업에서 골라 씀
+
+
+@app.get("/clips")
+def clips_list():
+    """끼워 넣을 수 있는 영상: 공통 영상 + 완성된 작업 결과물 (블러·자막이 이미 들어간 것)"""
+    out = []
+    os.makedirs(CLIPS, exist_ok=True)
+    for f in sorted(os.listdir(CLIPS)):
+        p = os.path.join(CLIPS, f)
+        if f.lower().endswith(VIDEO_EXT) and os.path.isfile(p):
+            out.append({"kind": "clip", "name": f, "path": p})
+    me = request.args.get("jid", "")
+    rows = []
+    for jid in os.listdir(JOBS):
+        d = os.path.join(JOBS, jid)
+        if jid == me or not os.path.isdir(d):
+            continue
+        try:
+            ps = [x for x in json.load(open(os.path.join(d, "out_paths.json"), encoding="utf-8")) if os.path.isfile(x)]
+        except Exception:
+            ps = []
+        for f in os.listdir(d):                       # 저장 폴더를 안 정했으면 결과는 작업 폴더 안에
+            if re.search(r"_(cover|fix|sub)[^/\\]*$", os.path.splitext(f)[0]) and f.lower().endswith(VIDEO_EXT) and ".editing" not in f:
+                ps.append(os.path.join(d, f))
+        for x in set(ps):
+            rows.append({"kind": "job", "name": os.path.basename(x), "path": os.path.abspath(x), "t": os.path.getmtime(x)})
+    rows.sort(key=lambda x: -x["t"])
+    return jsonify(out + rows[:40])
+
+
+@app.post("/clips")
+def clips_add():
+    """공통 영상 올리기 (파일) 또는 경로 확인 (path)"""
+    os.makedirs(CLIPS, exist_ok=True)
+    path = (request.form.get("path") or "").strip().strip('"')
+    if path:
+        if not os.path.isfile(path):
+            return jsonify(error="그 경로에 파일이 없어요: " + path), 400
+        return jsonify(kind="path", name=os.path.basename(path), path=os.path.abspath(path))
+    f = request.files.get("file")
+    if not f:
+        return jsonify(error="파일이 없어요"), 400
+    nm = os.path.basename(f.filename or "clip.mp4")
+    p = os.path.join(CLIPS, nm)
+    f.save(p + ".part")
+    os.replace(p + ".part", p)
+    return jsonify(kind="clip", name=nm, path=p)
+
+
 @app.post("/review/<jid>/edits")
 def review_save(jid):
     d = _jdir(jid)
@@ -2909,11 +3046,11 @@ def run_fix(fid, d, burn=False):
             n, fps = r["n"], r["fps"]
             _set_hw(r["src"], job)
             blur = os.path.exists(os.path.join(d, "blur_plan.json"))
+            ep = os.path.join(d, "edits.json")
+            edits = json.load(open(ep)) if os.path.exists(ep) else {}
             if blur:
                 ells = json.load(open(os.path.join(d, "blur_plan.json")))
                 segtab = {int(k): v for k, v in json.load(open(os.path.join(d, "segments.json"))).items()}
-                ep = os.path.join(d, "edits.json")
-                edits = json.load(open(ep)) if os.path.exists(ep) else {}
                 ells = cover2.apply_edits(ells, segtab, edits, n)
                 polys = json.load(open(os.path.join(d, "polys.json")))
             else:                                          # 자막만 작업: 블러 없이 원본에 자막만
@@ -2929,8 +3066,19 @@ def run_fix(fid, d, burn=False):
                                + os.path.splitext(r["src"])[1])
             t0 = time.time()
             times = {}
-            res, KP = paint_save(r["src"], ells, polys, out, job, n, r["W"], r["H"], fps, r.get("params", {}), 0, 99, times=times, subs=subs_)
+            import cutedit
+            cut = edits.get("cut") or {}
+            edit_on = cutedit.has_cut(cut, n)
+            res, KP = paint_save(r["src"], ells, polys, out, job, n, r["W"], r["H"], fps, r.get("params", {}), 0, 90 if edit_on else 99,
+                                 times=times, subs=subs_)
             frames = sum(x[1] for x in res)
+            op = times.get("out_path", out)
+            if edit_on:                                    # 컷 편집: 블러·자막을 다 입힌 뒤 마지막에 빼고 끼워 넣음 (자막도 같이 잘리고 밀림)
+                t1 = time.time()
+                info_, fmt_, enc_, _, genc_, D_, ofr_ = _save_enc(r["src"])
+                cutedit.apply(op, cut, n, D_, ofr_, enc_, fmt_, r["W"], r["H"], info_, job, _run_prog, hw=bool(genc_) and _hw_for(r["src"]))
+                times["cut_edit"] = round(time.time() - t1, 1)
+            _note_cut(d, op, edit_on)
             job.update(pct=100, msg="완료", done=True, out=times.get("out_path", out),
                        report={"frames": frames, "fps": fps, "sec": round(time.time() - t0, 1), "fix": True,
                                "out_fmt": times.get("out_fmt", ""), "out_name": os.path.basename(times.get("out_path", out)), "times": times})

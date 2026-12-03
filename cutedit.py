@@ -1,0 +1,213 @@
+"""컷 편집: 검수 화면에서 정한 '빼는 구간'과 '끼워 넣는 영상'을 완성된 결과 영상에 반영.
+블러·자막은 원래 시간대로 먼저 다 입힌 뒤 마지막에 자르고 이어 붙임 → 입힌 자막도 같이 잘리고 같이 밀림 (따로 맞출 게 없음).
+고친 내용(edits.json)의 "cut": {"cuts": [[시작프레임, 끝프레임], ...], "ins": [{"at": 프레임, "path": 파일, "name": 이름}, ...]}
+  · 프레임 번호는 원본 기준 (검수 화면과 같음). 끝프레임까지 포함해서 뺌
+  · at 프레임 '앞'에 끼워 넣음 (at = 전체 장수면 맨 뒤)"""
+import os, re, json, math, subprocess
+from fractions import Fraction
+
+import media
+
+
+def _ff():
+    return media._ff()
+
+
+def _info(path):
+    """영상 길이(초)·소리 트랙들·크기 (ffmpeg -i 글자에서)"""
+    err = subprocess.run([_ff(), "-hide_banner", "-i", path], capture_output=True).stderr.decode("utf-8", "ignore")
+    m = re.search(r"Duration:\s*(\d+):(\d+):([\d.]+)", err)
+    dur = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else 0.0
+    aud, vid = [], False
+    for line in err.splitlines():
+        s = line.strip()
+        if s.startswith("Stream #") and "Video:" in s and "attached pic" not in s:
+            vid = True
+        if s.startswith("Stream #") and "Audio:" in s:
+            a = s.split("Audio:", 1)[1].strip()
+            codec = a.split()[0].strip(",")
+            sr = re.search(r"(\d+)\s*Hz", a)
+            parts = [x.strip() for x in a.split(",")]
+            lay = parts[2] if len(parts) > 2 else "stereo"
+            ch = re.match(r"(\d+)\s*channels?", lay)
+            br = re.search(r"(\d+)\s*kb/s", a)
+            aud.append({"codec": codec, "sr": int(sr.group(1)) if sr else 48000,
+                        "layout": (f"{ch.group(1)}c" if ch else lay.split("(")[0].strip() or "stereo"),
+                        "br": int(br.group(1)) * 1000 if br else None})
+    return {"dur": dur, "audio": aud, "video": vid}
+
+
+def norm(cut, n):
+    """빼는 구간 정리 (겹치면 합치고, 범위 밖은 자름) → [(a, b)] 원본 프레임, b 포함"""
+    rs = []
+    for a, b in (cut or {}).get("cuts", []):
+        a, b = max(0, int(min(a, b))), min(n - 1, int(max(a, b)))
+        if b >= a:
+            rs.append([a, b])
+    rs.sort()
+    out = []
+    for a, b in rs:
+        if out and a <= out[-1][1] + 1:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return out
+
+
+def ins_list(cut, n):
+    """끼워 넣을 영상 (있는 파일만, 위치 순서대로. 같은 위치면 넣은 순서대로)"""
+    out = []
+    for k, it in enumerate((cut or {}).get("ins", [])):
+        p = it.get("path") or ""
+        if p and os.path.isfile(p):
+            out.append({"at": max(0, min(n, int(it.get("at", 0)))), "path": p, "name": it.get("name") or os.path.basename(p), "k": k})
+    out.sort(key=lambda x: (x["at"], x["k"]))
+    return out
+
+
+def has_cut(cut, n):
+    return bool(norm(cut, n) or ins_list(cut, n))
+
+
+def plan(cut, n, D, ofr):
+    """결과 영상(D장에 한 장 남긴 것) 기준 순서표 → [("m", 시작장, 끝장(안 포함)) 또는 ("i", 파일, 장수, 길이초)]"""
+    No = (n + D - 1) // D                              # 결과 영상 장 수
+    cuts = [(-(-a // D), b // D) for a, b in norm(cut, n)]     # 원본 a~b 포함 → 결과에서 빠지는 장 (a 이상 b 이하인 장)
+    cuts = [(a, b) for a, b in cuts if b >= a]
+    ins = ins_list(cut, n)
+    fr = Fraction(ofr)
+    for it in ins:
+        d_ = _info(it["path"])["dur"]
+        it["nf"] = max(1, int(math.floor(d_ * fr + 1e-6)))
+        o = -(-it["at"] // D)
+        for a, b in cuts:                               # 빼는 구간 안이면 그 구간 자리로
+            if a <= o <= b:
+                o = a
+        it["o"] = min(No, o)
+    keep, s = [], 0                                     # 남기는 구간
+    for a, b in cuts:
+        if a > s:
+            keep.append((s, a))
+        s = max(s, b + 1)
+    if s < No:
+        keep.append((s, No))
+    seq = []
+    pts = sorted({it["o"] for it in ins})
+    for a, b in keep:                                   # 남기는 구간을 끼워 넣을 자리마다 나눔
+        cuts_in = [p for p in pts if a < p < b]
+        edges = [a] + cuts_in + [b]
+        for x, y in zip(edges, edges[1:]):
+            seq.append(("m", x, y))
+    # 끼워 넣기: 그 자리(결과 장 번호) 바로 앞에
+    out = []
+    used = set()
+    for seg in seq:
+        for it in ins:
+            if it["o"] == seg[1] and id(it) not in used:
+                out.append(("i", it["path"], it["nf"], it["nf"] / fr)); used.add(id(it))
+        out.append(seg)
+    for it in ins:                                      # 남은 것 (맨 뒤, 또는 빼는 구간 뒤 끝)
+        if id(it) not in used:
+            out.append(("i", it["path"], it["nf"], it["nf"] / fr)); used.add(id(it))
+    return out
+
+
+def time_map(cut, n, fps, D, ofr):
+    """원본 시각(초) → 편집 결과 시각(초) 바꾸는 함수. 빠진 구간이면 None (자막 파일 시간 맞추기용)"""
+    seq = plan(cut, n, D, ofr)
+    fr = Fraction(ofr)
+    marks, t = [], 0.0                                  # (원본 시작초, 원본 끝초, 결과 시작초)
+    for s in seq:
+        if s[0] == "m":
+            a, b = s[1], s[2]
+            marks.append((float(a * D / Fraction(fps)), float(b * D / Fraction(fps)), t))
+            t += float((b - a) / fr)
+        else:
+            t += float(s[3])
+
+    def f(x):
+        for a, b, o in marks:
+            if a - 1e-6 <= x < b:
+                return o + (x - a)
+        return None
+
+    def span(x0, x1):
+        """자막 한 줄 (시작, 끝) → 편집 결과의 (시작, 끝). 다 빠지면 None, 걸치면 남는 부분만"""
+        for a, b, o in marks:
+            lo, hi = max(x0, a), min(x1, b)
+            if hi > lo + 0.05:
+                return o + (lo - a), o + (hi - a)
+        return None
+    f.span = span
+    return f
+
+
+def apply(src_out, cut, n, D, ofr, enc, fmt, W, H, info, job, run_prog, hw=False):
+    """완성된 결과 영상(src_out, 원래 시간대)에 컷 편집을 반영해서 같은 이름으로 바꿔 놓음. 화질은 원래 저장 설정 그대로"""
+    seq = plan(cut, n, D, ofr)
+    if not seq:
+        raise RuntimeError("다 빼면 남는 영상이 없어요")
+    fr = Fraction(ofr)
+    main = _info(src_out)
+    auds = main["audio"]
+    inputs = ["-i", src_out] if not hw else ["-hwaccel", "cuda", "-i", src_out]
+    idx = {}
+    for s in seq:
+        if s[0] == "i" and s[1] not in idx:
+            idx[s[1]] = len(idx) + 1
+            inputs += ["-i", s[1]]
+    ins_a = {p: _info(p)["audio"] for p in idx}
+    fc, cat = [], ""
+    for k, s in enumerate(seq):
+        if s[0] == "m":
+            a, b = s[1], s[2]
+            fc.append(f"[0:v]trim=start_frame={a}:end_frame={b},setpts=PTS-STARTPTS,format={fmt},setsar=1[v{k}]")
+            for j in range(len(auds)):
+                fc.append(f"[0:a:{j}]atrim=start={float(a / fr):.6f}:end={float(b / fr):.6f},asetpts=PTS-STARTPTS[a{k}_{j}]")
+        else:
+            i, nf, du = idx[s[1]], s[2], float(s[3])
+            fc.append(f"[{i}:v]scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1,"
+                      f"fps={ofr},trim=end_frame={nf},setpts=PTS-STARTPTS,format={fmt}[v{k}]")
+            for j, A in enumerate(auds):
+                if ins_a[s[1]]:                         # 끼워 넣는 영상의 소리 (없으면 무음)
+                    fc.append(f"[{i}:a:0]aresample={A['sr']},aformat=channel_layouts={A['layout']},apad,"
+                              f"atrim=end={du:.6f},asetpts=PTS-STARTPTS[a{k}_{j}]")
+                else:
+                    fc.append(f"anullsrc=r={A['sr']}:cl={A['layout']},atrim=end={du:.6f}[a{k}_{j}]")
+        cat += f"[v{k}]" + "".join(f"[a{k}_{j}]" for j in range(len(auds)))
+    fc.append(f"{cat}concat=n={len(seq)}:v=1:a={len(auds)}[v]" + "".join(f"[ao{j}]" for j in range(len(auds))))
+    amap, acod = [], []
+    for j, A in enumerate(auds):
+        amap += ["-map", f"[ao{j}]"]
+        c = A["codec"]
+        if c.startswith("pcm_"):
+            acod += [f"-c:a:{j}", c]
+        elif c in ("aac", "ac3", "mp2", "eac3", "flac", "alac", "opus", "mp3"):
+            acod += [f"-c:a:{j}", {"mp3": "libmp3lame", "opus": "libopus"}.get(c, c)] + ([f"-b:a:{j}", str(A["br"])] if A["br"] else [])
+        else:
+            acod += [f"-c:a:{j}", "aac", f"-b:a:{j}", str(A["br"] or 256000)]
+    stem, ext = os.path.splitext(src_out)
+    tmp = stem + ".editing" + ext
+    total = sum(float((s[2] - s[1]) / fr) if s[0] == "m" else float(s[3]) for s in seq)
+    fcs = ";".join(fc)
+    fcp = stem + ".cut.txt"
+    if len(fcs) > 7000:                                 # 순서표가 아주 길면 명령 줄이 넘쳐서 파일로
+        open(fcp, "w", encoding="utf-8").write(fcs)
+        fopt = ["-/filter_complex", fcp]            # (ffmpeg 7 이상 방식: 파일에서 읽기)
+    else:
+        fopt = ["-filter_complex", fcs]
+    cmd = [_ff(), "-y", "-loglevel", "error", *inputs, *fopt, "-map", "[v]", *amap,
+           *enc, *acod, *(["-r", ofr] if ext.lower() == ".mxf" else []), *media.mux_args(info, tmp), tmp]
+    r = run_prog(cmd, total, job, "빼는 구간·끼워 넣는 영상 반영 중")
+    try:
+        os.remove(fcp)
+    except OSError:
+        pass
+    if r.returncode != 0:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise RuntimeError("컷 편집 반영 실패: " + r.stderr.decode("utf-8", "ignore")[-400:])
+    os.replace(tmp, src_out)
+    return total
