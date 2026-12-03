@@ -209,6 +209,8 @@
       <div class="opts">
         <div class="outdir"><div class="t"><b>결과 영상 저장 폴더</b><small id="odTxt">작업 폴더 안 (따로 안 정함)</small></div>
           <button id="odPick" type="button">폴더 고르기</button><button id="odClear" type="button" title="따로 정하지 않고 작업 폴더 안에 저장">기본으로</button></div>
+        <div class="outdir"><div class="t"><b>작업 파일 공유 폴더 (NAS)</b><small id="sdTxt">안 정함 — 작업 파일을 내려받기로 저장</small></div>
+          <button id="sdPick" type="button">폴더 고르기</button><button id="sdClear" type="button" title="공유 폴더를 쓰지 않음">안 씀</button></div>
         <div class="opt on blurOnly" id="o_hair"><div class="t"><b>밖으로 나온 털까지 같이 덮기</b><small>원본 모자이크 밖의 음모를 찾아서 함께 가려요</small></div><div class="sw"></div></div>
         <div class="range blurOnly">
           <div class="top"><b>털 찾는 범위</b><span id="reach_v"></span></div>
@@ -239,6 +241,13 @@
   </div>
   <div id="qWrap" class="hide"><h2>진행 <span class="n" id="qN"></span></h2><div id="queue"></div></div>
 
+  <h2>작업 파일 <span class="n">— 팀끼리 주고받기 (영상은 각자 PC, 작업 파일만 공유)</span></h2>
+  <div class="list" id="wf">
+    <div class="row"><div class="info"><b>작업 파일 열기</b><small id="wfHint">다른 사람이 저장한 작업 파일을 열면 이어서 작업해요. 같은 영상 작업이 이미 있으면 빠진 부분(블러·자막)만 합쳐져요</small></div>
+      <button class="btn" id="wfPick">파일 고르기</button><input type="file" id="wfFile" accept=".fog" class="hide"></div>
+    <div id="wfList"></div>
+  </div>
+
   <h2>최근 작업 <span class="n">— 검수·수정하기</span></h2>
   <div class="list" id="jobs"><div class="empty">아직 만든 작업이 없어요</div></div>
   </div>
@@ -268,6 +277,58 @@ $("odPick").onclick = () => {
 };
 $("odClear").onclick = () => fetch("/settings/out-dir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: "" }) })
   .then(() => fetch("/settings").then(r => r.json()).then(showOd));
+
+// ---------- 작업 파일 공유 폴더 (NAS) ----------
+function showSd(d) {
+  const t = $("sdTxt");
+  if (!d.share_dir) { t.textContent = "안 정함 — 작업 파일을 내려받기로 저장"; t.className = ""; return; }
+  t.textContent = d.share_dir + (d.share_ok === false ? "  — 지금 이 폴더에 연결이 안 돼요 (NAS 연결 확인)" : "");
+  t.className = d.share_ok === false ? "bad" : "";
+}
+fetch("/settings").then(r => r.json()).then(showSd).catch(() => {});
+$("sdPick").onclick = () => {
+  $("sdTxt").textContent = "폴더 고르는 창을 띄웠어요 — 안 보이면 Alt+Tab 으로 찾아 주세요";
+  post("/settings/share-dir", { pick: true }).then(d => { if (d.error) alert(d.error); fetch("/settings").then(r => r.json()).then(showSd); loadWf(); });
+};
+$("sdClear").onclick = () => post("/settings/share-dir", { path: "" }).then(() => { fetch("/settings").then(r => r.json()).then(showSd); loadWf(); });
+// ---------- 작업 파일 열기 ----------
+function loadWf() {
+  fetch("/workfiles").then(r => r.json()).then(d => {
+    const el = $("wfList");
+    if (!d.dir) { el.innerHTML = '<div class="empty" style="padding:12px 20px">설정에서 <b>작업 파일 공유 폴더(NAS)</b>를 정하면 여기에 목록이 떠요</div>'; return; }
+    if (!d.files.length) { el.innerHTML = `<div class="empty" style="padding:12px 20px">공유 폴더(${esc(d.dir)})에 아직 작업 파일이 없어요</div>`; return; }
+    el.innerHTML = d.files.map((f, i) => `<div class="row"><div class="info"><b title="${esc(f.file)}">${esc(f.file)}</b>
+      <small>${esc(f.parts.join(" · ") || "-")} · ${new Date(f.t * 1000).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}${f.by ? " · " + esc(f.by) : ""}</small></div>
+      <button class="btn" data-wf="${i}">열기</button></div>`).join("");
+    el.querySelectorAll("[data-wf]").forEach(b => b.onclick = () => openWf({ path: d.files[+b.dataset.wf].path }));
+  }).catch(() => {});
+}
+$("wfPick").onclick = () => { $("wfFile").value = ""; $("wfFile").click(); };
+$("wfFile").onchange = () => { const f = $("wfFile").files[0]; if (f) openWf({ file: f }); };
+function openWf(w, src, choose) {
+  const fd = new FormData();
+  if (w.path) fd.append("path", w.path); else fd.append("file", w.file);
+  if (src) fd.append("src", src);
+  if (choose) fd.append("choose", JSON.stringify(choose));
+  $("wfHint").textContent = "작업 파일 여는 중…";
+  fetch("/workfile/open", { method: "POST", body: fd }).then(r => r.json()).then(r => {
+    if (r.error) { alert(r.error); $("wfHint").textContent = r.error; return; }
+    if (r.need_src) {
+      const p = prompt(`이 작업의 원본 영상을 이 PC에서 못 찾았어요.\n원본: ${r.name} (${r.size_gb}GB)\n\nNAS에서 내 PC로 복사해 둔 원본 영상의 경로를 붙여 넣어 주세요\n(탐색기에서 파일 Shift+오른쪽 클릭 → '경로로 복사')`, "");
+      if (p) openWf(w, p.trim().replace(/^"|"$/g, ""), choose); else $("wfHint").textContent = "취소했어요";
+      return;
+    }
+    if (r.conflict) {
+      const ch = Object.assign({}, choose || {});
+      for (const c of r.conflict)
+        ch[c.part] = confirm(`'${r.name}' 작업의 ${c.label}이(가) 내 PC에 있는 것과 열려는 작업 파일${r.by ? " (" + r.by + ")" : ""}에서 서로 달라요.\n\n확인 = 열려는 작업 파일 것으로 바꾸기\n취소 = 내 PC 것 그대로 두기`) ? "theirs" : "mine";
+      return openWf(w, src, ch);
+    }
+    const t = r.new ? `열었어요: ${r.name} (${r.took.join(" · ")})` : (r.took.length ? `합쳤어요: ${r.name} — 받은 것: ${r.took.join(" · ")}` : `바뀐 게 없어요: ${r.name} (이미 같은 내용)`) + (r.kept.length ? ` · 내 것 그대로: ${r.kept.join(" · ")}` : "");
+    $("wfHint").textContent = t; loadJobs();
+  }).catch(e => { alert("작업 파일 열기 실패: " + e); });
+}
+loadWf();
 $("o_copy").onclick = () => { $("o_copy").classList.toggle("on"); try { localStorage.setItem("copySave", $("o_copy").classList.contains("on") ? "1" : "0"); } catch (e) {} };
 try { if (localStorage.getItem("copySave") === "1") $("o_copy").classList.add("on"); } catch (e) {}
 $("o_fast").onclick = () => { $("o_fast").classList.toggle("on"); try { localStorage.setItem("fastScan", $("o_fast").classList.contains("on") ? "1" : "0"); } catch (e) {} };

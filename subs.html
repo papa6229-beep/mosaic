@@ -87,6 +87,7 @@
   <select id="pSel" title="자막 컨셉 (번역 말투·단어 기준)" style="background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:inherit"></select>
   <button id="bRetr" title="받아쓰기는 그대로 두고, 고른 컨셉으로 번역만 다시 해요 (지금 고친 자막은 새 번역으로 바뀌어요)">이 컨셉으로 번역 다시</button>
   <button id="bStyle" title="자막 글꼴·크기·위치·색·테두리·상자 (영상에 입힐 때 그대로 들어가요)">자막 모양</button>
+  <button id="bWf" title="이 작업(자막·블러·컷 편집)을 작업 파일로 저장해요. 공유 폴더(NAS)를 정해 뒀으면 거기에, 아니면 내려받기로. 영상은 안 들어가요">작업 파일 저장</button>
   <button class="main" id="bBurn" title="이 자막을 영상에 입혀서 저장해요. 블러 작업이면 검수한 블러도 같이 한 번에 저장해요">영상에 자막 입혀 저장</button>
   <a class="btn" id="dlBurn" href="#" style="display:none">입힌 영상 받기</a>
   <a class="btn main" id="dlKo" href="#">한국어 자막 파일 받기 (.srt)</a>
@@ -291,6 +292,16 @@ function save() {
     .then(r => r.json()).then(r => r.error ? msg("저장 실패: " + r.error, "bad") : msg("저장됨", "ok"))
     .catch(() => msg("저장 실패 (프로그램이 꺼졌는지 확인)", "bad")), 600);
 }
+$("bWf").onclick = () => {               // 작업 파일 저장 (팀끼리 주고받기): 지금 고친 자막을 먼저 저장하고
+  clearTimeout(saveT); msg("작업 파일 저장 중…");
+  (L.length ? fetch(`/review/${JID}/subs`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lines: L }) }) : Promise.resolve())
+    .then(() => fetch(`/workfile/${JID}/save`, { method: "POST" })).then(r => r.json()).then(r => {
+      if (r.error) throw r.error;
+      if (r.saved) return msg(`작업 파일 저장했어요 (${r.parts.join(" · ")}) → ${r.saved}`, "ok");
+      const a = document.createElement("a"); a.href = r.download; a.download = r.name; document.body.appendChild(a); a.click(); a.remove();
+      msg(`작업 파일을 내려받았어요 (${r.parts.join(" · ")}) — 공유 폴더(NAS)를 첫 화면 설정에서 정하면 바로 거기에 저장돼요`, "ok");
+    }).catch(e => msg("작업 파일 저장 실패: " + e, "bad"));
+};
 function sortL() { const s = L[sel]; L.sort((a, b) => a.start - b.start); sel = s ? L.indexOf(s) : -1; }
 
 // ---------- 목록 ----------

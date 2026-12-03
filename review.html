@@ -80,6 +80,7 @@
   <button id="bUndo" title="되돌리기 (Ctrl+Z)">↶ 되돌리기</button>
   <a id="toSubs" href="#" target="_blank" style="color:var(--acc);text-decoration:none;border:1px solid var(--acc);border-radius:8px;padding:6px 11px">자막 편집 →</a>
   <button id="bResetAll" title="검수에서 고친 블러·표시를 모두 지우고 처음 만든 상태로">처음 상태로</button>
+  <button id="bWf" title="이 작업(블러·자막·컷 편집)을 작업 파일로 저장해요. 공유 폴더(NAS)를 정해 뒀으면 거기에, 아니면 내려받기로. 영상은 안 들어가요">작업 파일 저장</button>
   <button id="bRender" class="main">수정본 만들기</button>
   <span id="msg"></span>
 </header>
@@ -1379,6 +1380,18 @@ function onKey(ev) {
   else if (k === ".") jumpSeg(1);
 }
 document.addEventListener("keydown", onKey);
+
+// ---------- 작업 파일 저장 (팀끼리 주고받기) ----------
+function saveWorkfile(jid, body, msgFn) {
+  return (body ? fetch(`/review/${jid}/edits`, { method: "POST", headers: { "Content-Type": "application/json" }, body }) : Promise.resolve())
+    .then(() => fetch(`/workfile/${jid}/save`, { method: "POST" })).then(r => r.json()).then(r => {
+      if (r.error) throw r.error;
+      if (r.saved) { msgFn(`작업 파일 저장했어요 (${r.parts.join(" · ")}) → ${r.saved}`, "ok"); return; }
+      const a = document.createElement("a"); a.href = r.download; a.download = r.name; document.body.appendChild(a); a.click(); a.remove();
+      msgFn(`작업 파일을 내려받았어요 (${r.parts.join(" · ")}) — 공유 폴더(NAS)를 첫 화면 설정에서 정하면 바로 거기에 저장돼요`, "ok");
+    }).catch(e => msgFn("작업 파일 저장 실패: " + e, "bad"));
+}
+$("bWf").onclick = () => { clearTimeout(saveT); saveWorkfile(JID, JSON.stringify(ED), msg); };
 
 // ---------- 수정본 만들기 ----------
 $("bRender").onclick = () => {

@@ -5,7 +5,7 @@
  - 주변 피부색으로 채운 뒤 부드러운 블러로 덮기 -> 원본과 같은 형식(압축 방식·화질·소리 트랙)으로 저장
 """
 import sslfix  # noqa: F401  (인증서 확인을 윈도우 방식으로 — 맨 먼저)
-import os, collections, sys, json, time, uuid, threading, subprocess, traceback, urllib.request, hashlib, shutil, re
+import os, collections, sys, json, time, uuid, threading, subprocess, traceback, urllib.request, urllib.parse, hashlib, shutil, re
 import numpy as np
 import cv2
 from flask import Flask, request, jsonify, send_file, Response, redirect
@@ -2141,20 +2141,32 @@ def _note_out(d, p):
         json.dump(mine, open(f, "w", encoding="utf-8"), ensure_ascii=False)
 
 
+def _share_dir():
+    """작업 파일(.fog)을 주고받는 공유 폴더 (NAS). 안 정했거나 지금 못 쓰면 None"""
+    sd = (_app_set().get("share_dir") or "").strip()
+    return sd if sd and os.path.isdir(sd) else None
+
+
 @app.get("/settings")
 def get_settings():
     s_ = _app_set()
     od = (s_.get("out_dir") or "").strip()
-    return jsonify(out_dir=od, out_ok=bool(_out_dir()) if od else True)
+    sd = (s_.get("share_dir") or "").strip()
+    return jsonify(out_dir=od, out_ok=bool(_out_dir()) if od else True, share_dir=sd, share_ok=bool(_share_dir()) if sd else True)
+
+
+@app.post("/settings/share-dir")
+def set_share_dir():
+    return set_out_dir(key="share_dir", title="작업 파일을 주고받을 공유 폴더(NAS) 고르기")
 
 
 @app.post("/settings/out-dir")
-def set_out_dir():
+def set_out_dir(key="out_dir", title="결과 영상을 저장할 폴더 고르기"):
     b = request.get_json(silent=True) or {}
     od = b.get("path")
     if b.get("pick"):
         ps = ("[Console]::OutputEncoding=[Text.Encoding]::UTF8;Add-Type -AssemblyName System.Windows.Forms;"
-              "$d=New-Object System.Windows.Forms.FolderBrowserDialog;$d.Description='결과 영상을 저장할 폴더 고르기';$d.ShowNewFolderButton=$true;"
+              f"$d=New-Object System.Windows.Forms.FolderBrowserDialog;$d.Description='{title}';$d.ShowNewFolderButton=$true;"
               "$f=New-Object System.Windows.Forms.Form;$f.TopMost=$true;$f.ShowInTaskbar=$false;$f.Opacity=0;"
               "$f.StartPosition='CenterScreen';$f.Show();$f.Activate();$f.BringToFront();"
               "$r=$d.ShowDialog($f);$f.Close();if($r -eq 'OK'){[Console]::Write($d.SelectedPath)}")
@@ -2171,10 +2183,100 @@ def set_out_dir():
     if od and not os.access(od, os.W_OK):
         return jsonify(error="이 폴더에는 저장할 수 없어요: " + od), 400
     s_ = _app_set()
-    s_["out_dir"] = od
+    s_[key] = od
     os.makedirs(os.path.dirname(APP_SET), exist_ok=True)
     json.dump(s_, open(APP_SET, "w", encoding="utf-8"), ensure_ascii=False)
-    return jsonify(out_dir=od)
+    return jsonify(**{key: od})
+
+
+# ---------------- 작업 파일 주고받기 (팀끼리 이어서 작업) ----------------
+@app.get("/workfiles")
+def workfiles_list():
+    """공유 폴더(NAS)에 있는 작업 파일 목록 (최근 것부터)"""
+    import workfile
+    sd = _share_dir()
+    if not sd:
+        return jsonify(dir="", files=[])
+    out = []
+    for f in os.listdir(sd):
+        p = os.path.join(sd, f)
+        if f.lower().endswith(workfile.EXT) and os.path.isfile(p):
+            m = workfile.peek(p) or {}
+            out.append({"file": f, "path": p, "t": os.path.getmtime(p), "name": m.get("name", ""),
+                        "parts": [workfile.NAMES.get(k, k) for k in (m.get("parts") or {})], "by": m.get("by", "")})
+    out.sort(key=lambda x: -x["t"])
+    return jsonify(dir=sd, files=out[:100])
+
+
+@app.post("/workfile/<jid>/save")
+def workfile_save(jid):
+    """작업 파일 저장: 공유 폴더를 정해 뒀으면 거기에 (같은 이름이면 덮어씀), 아니면 내려받기"""
+    import workfile
+    d = _jdir(jid)
+    if not d:
+        return jsonify(error="없는 작업"), 404
+    data, parts = workfile.save(d)
+    if not parts:
+        return jsonify(error="아직 저장할 작업 내용이 없어요 (블러나 자막을 먼저 만들어 주세요)"), 400
+    name = workfile.file_name(d, parts)
+    sd = _share_dir()
+    if sd and request.args.get("download") != "1":
+        p = os.path.join(sd, name)
+        with open(p + ".part", "wb") as fp:
+            fp.write(data)
+        os.replace(p + ".part", p)
+        return jsonify(saved=p, name=name, parts=[workfile.NAMES[k] for k in parts])
+    tmp = os.path.join(d, name)
+    open(tmp, "wb").write(data)
+    return jsonify(download=f"/workfile/{os.path.basename(jid)}/download?name=" + urllib.parse.quote(name), name=name,
+                   parts=[workfile.NAMES[k] for k in parts])
+
+
+@app.get("/workfile/<jid>/download")
+def workfile_download(jid):
+    d = _jdir(jid)
+    name = os.path.basename(request.args.get("name", ""))
+    if not d or not name or not os.path.exists(os.path.join(d, name)):
+        return "없음", 404
+    return send_file(os.path.join(d, name), as_attachment=True, download_name=name)
+
+
+@app.post("/workfile/open")
+def workfile_open():
+    """작업 파일 열기 (공유 폴더의 파일 경로 또는 올린 파일). 원본을 못 찾으면 위치를 물어보고, 같은 부분이 다르면 어느 쪽을 쓸지 물어봄"""
+    import workfile
+    path = (request.form.get("path") or "").strip()
+    try:
+        if path:
+            data = open(path, "rb").read()
+        else:
+            f = request.files.get("file")
+            if not f:
+                return jsonify(error="작업 파일을 골라 주세요"), 400
+            data = f.read()
+        meta, files = workfile.read(data)
+    except Exception as e:
+        return jsonify(error="작업 파일을 읽지 못했어요: " + str(e)[:200]), 400
+    src = (request.form.get("src") or "").strip().strip('"')
+    if src:
+        if not os.path.isfile(src):
+            return jsonify(error="그 경로에 원본 영상이 없어요: " + src), 400
+        if meta.get("size") and os.path.getsize(src) != meta["size"]:
+            return jsonify(error=f"고른 영상이 작업 파일의 원본과 달라요 (크기가 다름). 작업 파일 원본: {meta.get('name')}"), 400
+    else:
+        src = workfile.find_src(JOBS, meta)
+    if not src:
+        return jsonify(need_src=True, name=meta.get("name"), size_gb=round((meta.get("size") or 0) / 1e9, 2))
+    try:
+        choose = json.loads(request.form.get("choose") or "{}")
+    except Exception:
+        choose = {}
+    res = workfile.apply(JOBS, meta, files, src, choose)
+    if res[0] == "conflict":
+        return jsonify(conflict=[{"part": k, "label": workfile.NAMES.get(k, k)} for k in res[1]], name=meta.get("name"), by=meta.get("by", ""))
+    _, jid, info = res
+    return jsonify(jid=jid, new=info["new"], took=[workfile.NAMES.get(k, k) for k in info["took"]],
+                   kept=[workfile.NAMES.get(k, k) for k in info["kept"]], name=os.path.basename(src))
 
 
 @app.get("/viewer")
