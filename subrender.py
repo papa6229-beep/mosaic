@@ -162,6 +162,15 @@ class Overlay:
             self.font = ImageFont.truetype(font_path(self.st["font"]), max(8, int(round(self.H * self.st["size"]))))
         return self.font
 
+    def _font_of(self, st):
+        """줄마다 다른 글꼴·크기 (한 번 연 글꼴은 다시 안 염)"""
+        from PIL import ImageFont
+        key = (st["font"], max(8, int(round(self.H * st["size"]))))
+        fc = self.__dict__.setdefault("_fonts", {})
+        if key not in fc:
+            fc[key] = ImageFont.truetype(font_path(key[0]), key[1])
+        return fc[key]
+
     def at(self, i):
         import bisect
         t = (i + 0.5) / self.fps
@@ -178,7 +187,10 @@ class Overlay:
         if k in self.cache:
             return self.cache[k]
         c, W, H = self.cues[k], self.W, self.H
-        img, X0, Y0 = make_image(c["ko"], bool(c.get("nar")), self.st, W, H, self._font())
+        own = c.get("style") or {}                   # 이 줄만 따로 정한 모양 (없으면 전체 모양)
+        st = {**self.st, **own}
+        f = self._font() if not ("font" in own or "size" in own) else self._font_of(st)
+        img, X0, Y0 = make_image(c["ko"], bool(c.get("nar")), st, W, H, f)
         a = np.asarray(img, np.float32)
         X0, Y0 = max(0, X0 - X0 % 2), max(0, Y0 - Y0 % 2)
         a = a[:max(0, min(a.shape[0], H - Y0)), :max(0, min(a.shape[1], W - X0))]
@@ -284,5 +296,6 @@ def cues_of(subs_json):
         d = json.load(open(subs_json, encoding="utf-8"))
     except Exception:
         return []
-    return [{"start": float(l["start"]), "end": float(l["end"]), "ko": l.get("ko", ""), "nar": bool(l.get("nar"))}
+    return [{"start": float(l["start"]), "end": float(l["end"]), "ko": l.get("ko", ""), "nar": bool(l.get("nar")),
+             "style": {k: v for k, v in (l.get("style") or {}).items() if k in DEFAULT_STYLE}}
             for l in d.get("lines", []) if (l.get("ko") or "").strip()]

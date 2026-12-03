@@ -41,6 +41,7 @@
   #cap span.dlg{text-align:left}
   #cap span.box{-webkit-text-stroke:0;text-shadow:none;padding:.45em .6em}
   .sm.nar.on{background:#e5e7eb;color:#111;border-color:#e5e7eb}
+  button.sm[data-a=st].on{background:#6d28d9;color:#fff;border-color:#6d28d9}
   #styleBox{display:none;position:fixed;right:16px;top:60px;z-index:20;width:340px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;box-shadow:0 12px 40px rgba(0,0,0,.5)}
   #styleBox h3{margin:0 0 10px;font-size:16px}
   #styleBox .r{display:flex;align-items:center;gap:8px;margin:8px 0}
@@ -103,8 +104,10 @@
 </header>
 <main>
   <div id="styleBox">
-    <h3>자막 모양 <span class="muted" style="font-size:13px;font-weight:400">— 모든 작업에 같이 적용돼요</span></h3>
+    <h3>자막 모양 <span class="muted" id="sScope" style="font-size:13px;font-weight:400">— 모든 작업에 같이 적용돼요</span></h3>
     <div class="muted" style="font-size:13px">왼쪽 영상에 바로 보여요. 영상에 입힐 때도 보이는 그대로 들어가요.</div>
+    <div class="r" style="margin-top:10px"><label>바꿀 자막</label><span class="seg2" id="sTarget"><button data-t="all" class="on">전체 자막</button><button data-t="line">고른 줄만</button></span></div>
+    <div id="sLineInfo" class="muted" style="font-size:13px;display:none;margin:-2px 0 4px"></div>
     <div class="sec">글꼴</div>
     <div class="r"><input type="text" id="sFontQ" placeholder="글꼴 이름으로 찾기 (이 PC에 깔린 글꼴 전부)"></div>
     <div class="r"><select id="sFont" size="6" style="height:132px"></select></div>
@@ -125,11 +128,11 @@
     <div class="sec">글상자 (자막 뒤 상자)</div>
     <div class="r"><label>모든 자막 상자</label><input type="checkbox" id="sBox"><label style="width:auto;margin-left:10px">색</label><input type="color" id="sBoxC"></div>
     <div class="r"><label>상자 진하기</label><input type="range" id="sBoxA" min="0.1" max="1" step="0.05"><span id="vBoxA"></span></div>
-    <div class="r"><label>안쪽 여백</label><input type="range" id="sPad" min="0.1" max="1.2" step="0.02"><span id="vPad"></span></div>
+    <div class="r"><label>안쪽 여백</label><input type="range" id="sPad" min="0.1" max="1.2" step="0.01"><span id="vPad"></span></div>
     <div class="r"><label>모서리 둥글기</label><input type="range" id="sRound" min="0" max="1" step="0.02"><span id="vRound"></span></div>
     <div class="r"><label>나레이션 상자</label><input type="range" id="sNarA" min="0.3" max="1" step="0.05"><span id="vNarA"></span></div>
     <div class="muted" style="font-size:13px;margin:6px 0 10px">줄마다 <b>상자</b> 버튼을 누르면 그 줄만 나레이션처럼 상자가 깔려요 (테두리·그림자 없이).</div>
-    <div class="r"><button id="sReset">기본값 (방송본부 샘플)</button><span style="flex:1"></span><button id="sClose">닫기</button></div>
+    <div class="r"><button id="sReset">기본값 (방송본부 샘플)</button><button id="sLineClear" style="display:none">이 줄 따로 정한 모양 지우기</button><span style="flex:1"></span><button id="sClose">닫기</button></div>
   </div>
   <div id="left">
     <div id="tear" title="잡고 브라우저 창 밖으로 끌어내서 놓으면, 영상 화면만 따로 창으로 떼어져요 (더블클릭해도 돼요)">⠿ 영상 화면 떼어내기 — 잡고 창 밖으로 끌어내세요 (다른 모니터에 크게 띄워 보면서 고치기)</div>
@@ -225,31 +228,61 @@ let FONTS = [];
 function fontOptions() {
   const q = ($("sFontQ").value || "").trim().toLowerCase();
   const list = FONTS.filter(f => !q || f.label.toLowerCase().includes(q) || f.file.toLowerCase().includes(q));
-  if (!list.some(f => f.file === ST.font)) { const cur = FONTS.find(f => f.file === ST.font); if (cur) list.unshift(cur); }
+  const cf = curStyle().font;
+  if (!list.some(f => f.file === cf)) { const cur = FONTS.find(f => f.file === cf); if (cur) list.unshift(cur); }
   $("sFont").innerHTML = list.map(f => `<option value="${esc(f.file)}"${f.ko ? "" : ' style="color:#8a8580"'}>${esc(f.label)}</option>`).join("");
-  $("sFont").value = ST.font;
+  $("sFont").value = cf;
 }
 const pct = v => Math.round(v * 100) + "%";
+let STT = "all";                  // 바꿀 대상: all = 전체 자막 / line = 고른 줄만
+const lineOn = () => STT === "line" && sel >= 0 && L[sel];
+function curStyle() { return lineOn() ? { ...ST, ...(L[sel].style || {}) } : ST; }
 function fillStyle() {
-  $("sSize").value = ST.size; $("sBottom").value = ST.bottom; $("sGap").value = ST.line_gap; $("sColor").value = ST.color; $("sColor2").value = ST.color2;
-  $("sOutline").value = ST.outline; $("sOutW").value = ST.outline_w; $("sShadow").checked = !!ST.shadow; $("sShC").value = ST.shadow_color;
-  $("sShA").value = ST.shadow_alpha; $("sShD").value = ST.shadow_dist; $("sShB").value = ST.shadow_blur;
-  $("sBox").checked = !!ST.box; $("sBoxC").value = ST.box_color; $("sBoxA").value = ST.box_alpha; $("sPad").value = ST.box_pad; $("sRound").value = ST.box_round;
-  $("sNarA").value = ST.nar_box_alpha;
-  $("vSize").textContent = (ST.size * 100).toFixed(1) + "%"; $("vBottom").textContent = (ST.bottom * 100).toFixed(1) + "%"; $("vGap").textContent = (+ST.line_gap).toFixed(2);
-  $("vOutW").textContent = pct(ST.outline_w); $("vShA").textContent = pct(ST.shadow_alpha); $("vShD").textContent = pct(ST.shadow_dist); $("vShB").textContent = pct(ST.shadow_blur);
-  $("vBoxA").textContent = pct(ST.box_alpha); $("vPad").textContent = pct(ST.box_pad); $("vRound").textContent = pct(ST.box_round); $("vNarA").textContent = pct(ST.nar_box_alpha);
-  $("sFill").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.f === (ST.fill || "solid")));
-  const g = ST.fill === "grad"; $("lColor").textContent = g ? "위쪽 색" : "글자색"; $("lColor2").style.display = $("sColor2").style.display = g ? "" : "none";
-  document.querySelectorAll("#styleBox .shOnly").forEach(e => e.style.opacity = ST.shadow ? 1 : .45);
-  if ($("sFont").value !== ST.font) $("sFont").value = ST.font;
+  const S = curStyle();
+  $("sTarget").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.t === STT));
+  $("sScope").textContent = STT === "line" ? "— 고른 줄에만 (이 작업 안에서)" : "— 모든 작업에 같이 적용돼요";
+  const li = $("sLineInfo");
+  li.style.display = STT === "line" ? "" : "none";
+  li.innerHTML = !lineOn() ? '<span style="color:#f87171">오른쪽 목록에서 바꿀 줄을 먼저 골라 주세요</span>'
+    : `<b>${sel + 1}번 줄</b>만 바꾸는 중 — 다른 줄을 고르면 그 줄로 바뀌어요` + (L[sel].style && Object.keys(L[sel].style).length ? " · 따로 정한 모양 있음" : "");
+  $("sLineClear").style.display = lineOn() && L[sel].style && Object.keys(L[sel].style).length ? "" : "none";
+  $("sSize").value = S.size; $("sBottom").value = S.bottom; $("sGap").value = S.line_gap; $("sColor").value = S.color; $("sColor2").value = S.color2;
+  $("sOutline").value = S.outline; $("sOutW").value = S.outline_w; $("sShadow").checked = !!S.shadow; $("sShC").value = S.shadow_color;
+  $("sShA").value = S.shadow_alpha; $("sShD").value = S.shadow_dist; $("sShB").value = S.shadow_blur;
+  $("sBox").checked = !!S.box; $("sBoxC").value = S.box_color; $("sBoxA").value = S.box_alpha; $("sPad").value = S.box_pad; $("sRound").value = S.box_round;
+  $("sNarA").value = S.nar_box_alpha;
+  $("vSize").textContent = (S.size * 100).toFixed(1) + "%"; $("vBottom").textContent = (S.bottom * 100).toFixed(1) + "%"; $("vGap").textContent = (+S.line_gap).toFixed(2);
+  $("vOutW").textContent = pct(S.outline_w); $("vShA").textContent = pct(S.shadow_alpha); $("vShD").textContent = pct(S.shadow_dist); $("vShB").textContent = pct(S.shadow_blur);
+  $("vBoxA").textContent = pct(S.box_alpha); $("vPad").textContent = pct(S.box_pad); $("vRound").textContent = pct(S.box_round); $("vNarA").textContent = pct(S.nar_box_alpha);
+  $("sFill").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.f === (S.fill || "solid")));
+  const g = S.fill === "grad"; $("lColor").textContent = g ? "위쪽 색" : "글자색"; $("lColor2").style.display = $("sColor2").style.display = g ? "" : "none";
+  document.querySelectorAll("#styleBox .shOnly").forEach(e => e.style.opacity = S.shadow ? 1 : .45);
+  if (!FONTS.some(f => f.file === S.font) || $("sFont").value !== S.font) { fontOptions(); }
 }
-function styleChanged() {
-  ST = { ...ST, font: $("sFont").value || ST.font, size: +$("sSize").value, bottom: +$("sBottom").value, line_gap: +$("sGap").value,
-    color: $("sColor").value, color2: $("sColor2").value, outline: $("sOutline").value, outline_w: +$("sOutW").value,
+let fillSel = null, lineSnapT = 0;
+function readPanel() {
+  const S = curStyle();
+  return { font: $("sFont").value || S.font, size: +$("sSize").value, bottom: +$("sBottom").value, line_gap: +$("sGap").value,
+    fill: fillSel || S.fill || "solid", color: $("sColor").value, color2: $("sColor2").value, outline: $("sOutline").value, outline_w: +$("sOutW").value,
     shadow: $("sShadow").checked, shadow_color: $("sShC").value, shadow_alpha: +$("sShA").value, shadow_dist: +$("sShD").value, shadow_blur: +$("sShB").value,
     box: $("sBox").checked, box_color: $("sBoxC").value, box_alpha: +$("sBoxA").value, box_pad: +$("sPad").value, box_round: +$("sRound").value,
     nar_box_alpha: +$("sNarA").value };
+}
+function styleChanged() {
+  const V2 = readPanel(); fillSel = null;
+  if (STT === "line") {
+    if (!lineOn()) { fillStyle(); return; }
+    if (Date.now() - lineSnapT > 1500) snap();           // 되돌리기 (Ctrl+Z) 되게
+    lineSnapT = Date.now();
+    const own = {};                                       // 전체 모양과 다른 것만 이 줄에 적어 둠 (나머지는 전체 모양을 따라감)
+    const same = (x, y) => typeof x === "number" && typeof y === "number" ? Math.abs(x - y) < 0.0009 : JSON.stringify(x) === JSON.stringify(y);
+    for (const k in V2) if (!same(V2[k], ST[k])) own[k] = V2[k];
+    if (Object.keys(own).length) L[sel].style = own; else delete L[sel].style;
+    fillStyle(); showCap(true); save();
+    const r = rowEl(sel); if (r) { const ii = sel; r.outerHTML = rowHTML(L[ii], ii); }
+    return;
+  }
+  ST = { ...ST, ...V2 };
   fillStyle(); showCap(true);
   clearTimeout(stT); stT = setTimeout(() => fetch("/sub-style", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(ST) }), 400);
 }
@@ -261,10 +294,16 @@ fetch("/sub-style").then(r => r.json()).then(d => {
   .forEach(id => $(id).addEventListener("input", styleChanged));
 $("sFont").addEventListener("change", styleChanged);
 $("sFontQ").addEventListener("input", fontOptions);
-$("sFill").querySelectorAll("button").forEach(b => b.onclick = () => { ST.fill = b.dataset.f; fillStyle(); styleChanged(); });
-$("bStyle").onclick = () => { $("styleBox").style.display = $("styleBox").style.display === "block" ? "none" : "block"; showCap(true); };
+$("sFill").querySelectorAll("button").forEach(b => b.onclick = () => { fillSel = b.dataset.f; styleChanged(); });
+$("sTarget").querySelectorAll("button").forEach(b => b.onclick = () => { STT = b.dataset.t; fillStyle(); showCap(true); });
+$("sLineClear").onclick = () => { if (!lineOn()) return; snap(); delete L[sel].style; fillStyle(); showCap(true); save(); render(); setSel(sel, false); msg(`${sel + 1}번 줄은 다시 전체 모양을 따라요`, "ok"); };
+$("bStyle").onclick = () => { $("styleBox").style.display = $("styleBox").style.display === "block" ? "none" : "block"; fillStyle(); showCap(true); };
 $("sClose").onclick = () => { $("styleBox").style.display = "none"; showCap(true); };
-$("sReset").onclick = () => { if (ST_DEF) { ST = { ...ST_DEF }; fillStyle(); styleChanged(); } };
+$("sReset").onclick = () => {
+  if (!ST_DEF) return;
+  if (STT === "line") { if (lineOn()) { snap(); L[sel].style = {}; for (const k in ST_DEF) if (JSON.stringify(ST_DEF[k]) !== JSON.stringify(ST[k])) L[sel].style[k] = ST_DEF[k]; if (!Object.keys(L[sel].style).length) delete L[sel].style; fillStyle(); showCap(true); save(); render(); setSel(sel, false); } return; }
+  ST = { ...ST_DEF }; fillStyle(); styleChanged();
+};
 $("pSel").onchange = () => { if ($("pSel").value === "__edit") { window.open("/subtitle-style", "_blank"); $("pSel").selectedIndex = 0; } };
 $("bRetr").onclick = () => {
   if (!confirm(`'${$("pSel").selectedOptions[0].text}' 컨셉으로 번역만 다시 할까요?\n받아쓰기는 그대로 두고 한국어만 새로 만들어요. 지금까지 고친 한국어 자막은 새 번역으로 바뀌어요.`)) return;
@@ -336,6 +375,8 @@ function rowHTML(l, i) {
       <button class="sm" data-a="e" title="끝을 지금 위치로 (])">←지금</button>
       <span>${(l.end - l.start).toFixed(1)}초</span> ${over}
       <span style="margin-left:auto"></span>
+      ${l.style && Object.keys(l.style).length ? `<span style="font-size:11px;color:#c4b5fd;border:1px solid #6d28d9;border-radius:5px;padding:0 5px" title="이 줄만 모양을 따로 정했어요 (자막 모양 → 고른 줄만)">개별 모양</span>` : ""}
+      <button class="sm${l.style && Object.keys(l.style).length ? " on" : ""}" data-a="st" title="이 줄만 글꼴·색·그림자·상자를 따로 꾸며요">꾸미기</button>
       <button class="sm nar${l.nar ? " on" : ""}" data-a="n" title="나레이션 줄: 이 줄만 뒤에 검은 상자를 깔아요">상자</button>
       <button class="sm" data-a="p" title="이 줄 처음부터 재생 (R)">▶</button>
       <button class="sm danger" data-a="d" title="이 줄 삭제 (Del)">✕</button>
@@ -357,6 +398,7 @@ function setSel(i, seek) {
   sel = i; const r = rowEl(i); if (r) { r.classList.add("sel"); r.scrollIntoView({ block: "nearest" }); }
   if (seek) { V.currentTime = L[i].start + 0.001; tick(); }
   drawTL();
+  if (STT === "line" && $("styleBox").style.display === "block") { fillStyle(); showCap(true); }
 }
 $("list").addEventListener("click", e => {
   const r = e.target.closest(".ln"); if (!r) return;
@@ -370,6 +412,8 @@ $("list").addEventListener("click", e => {
     const rg = document.createRange(); rg.selectNodeContents(s); const se = getSelection(); se.removeAllRanges(); se.addRange(rg);
     return;
   }
+  if (a === "st") {                                   // 이 줄만 꾸미기: 자막 모양 칸을 '고른 줄만'으로 열기
+    setSel(i, true); STT = "line"; $("styleBox").style.display = "block"; fillStyle(); showCap(true); return; }
   if (a === "n") { snap(); L[i].nar = !L[i].nar; e.target.classList.toggle("on", !!L[i].nar); save(); showCap(true); return; }
   if (i !== sel) setSel(i, !/TEXTAREA|INPUT/.test(e.target.tagName) && !e.target.isContentEditable);
 });
@@ -482,7 +526,8 @@ function showCap() {
   const ox = (ew - cw) / 2, oy = (eh - ch) / 2;
   const H = Math.min(1080, vh), W = Math.round(H * ar);
   const t = txt.trim();
-  const key = JSON.stringify([t, nar, H, W, ST]);
+  const stl = i >= 0 && showKo && L[i].style ? { ...ST, ...L[i].style } : (STT === "line" && lineOn() && i < 0 ? curStyle() : ST);   // 이 줄만 따로 정한 모양
+  const key = JSON.stringify([t, nar, H, W, stl]);
   const put = r => {
     const k = cw / r.W;
     CAP.innerHTML = `<img src="${r.png}" style="left:${ox + r.x * k}px;top:${oy + r.y * k}px;width:${r.w * k}px;height:${r.h * k}px">`;
@@ -492,7 +537,7 @@ function showCap() {
   else if (CAPC.has(key)) { if (capKey !== lay || !CAP.firstElementChild) { put(CAPC.get(key)); capKey = lay; } }
   else if (capWant !== key) {
     capWant = key;
-    fetch("/sub-preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: t, nar, H, W, style: ST }) })
+    fetch("/sub-preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: t, nar, H, W, style: stl }) })
       .then(r => r.json()).then(r => {
         if (r.error) return;
         if (CAPC.size > 200) CAPC.clear();
