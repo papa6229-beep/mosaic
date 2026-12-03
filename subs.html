@@ -546,7 +546,7 @@ function drawTL() {
   x.fillStyle = "#3a3633"; x.fillRect(0, 9, w, 4);
   GAPS.forEach(g => { x.fillStyle = "#ef4444"; x.fillRect(g[0] / D * w, 3, Math.max(2, (g[1] - g[0]) / D * w), 16); });
   L.forEach((l, i) => { x.fillStyle = i === sel ? "#38bdf8" : "#a8a29e"; x.fillRect(l.start / D * w, 6, Math.max(1, (l.end - l.start) / D * w), 10); });
-  const t = V.currentTime, span = SPAN, a = Math.max(0, Math.min(t - span / 2, D - span)), sx = s => (s - a) / span * w;
+  const t = V.currentTime, span = SPAN, a = TLD && TLD.a != null ? TLD.a : Math.max(0, Math.min(t - span / 2, D - span)), sx = s => (s - a) / span * w;   // 끄는 동안은 보는 범위를 멈춤
   x.strokeStyle = "#f59e0b"; x.lineWidth = 1; x.strokeRect(a / D * w, 1, Math.max(3, span / D * w), OV - 2);
   // 아래: 지금 위치 앞뒤 — 소리 크기
   const H2 = h - top, mid = top + H2 * 0.62;
@@ -565,6 +565,7 @@ function drawTL() {
     if (l.end < a || l.start > a + span) return;
     const y = top + 4, hh = 30;
     x.fillStyle = i === sel ? "rgba(3,105,161,.92)" : "rgba(68,64,60,.88)"; x.fillRect(sx(l.start), y, Math.max(2, sx(l.end) - sx(l.start)), hh);
+    if (i === sel) { x.fillStyle = "#7dd3fc"; x.fillRect(sx(l.start), y, 4, hh); x.fillRect(sx(l.end) - 4, y, 4, hh); }   // 양 끝 손잡이 (끌어서 시작·끝 조절)
     x.fillStyle = "#fafaf9"; x.font = "14px sans-serif"; x.save(); x.beginPath(); x.rect(sx(l.start), y, sx(l.end) - sx(l.start), hh); x.clip();
     x.fillText((l.ko || l.src || "").replace(/\n/g, " "), sx(l.start) + 4, y + 20); x.restore();
   });
@@ -574,7 +575,7 @@ function drawTL() {
   for (let s2 = Math.ceil(a / step) * step; s2 < a + span; s2 += step) { x.fillRect(sx(s2), h - 6, 1, 6); x.fillText(fmt(s2).replace(/\.\d$/, ""), sx(s2) + 3, h - 6); }
   x.fillStyle = "#f59e0b"; x.fillRect(t / D * w - 1, 0, 2, OV); x.fillRect(sx(t) - 1, top, 2, H2);
   $("zSpan").textContent = `앞뒤 ${span}초`;
-  c._map = { a, span, D, w, OV };
+  c._map = { a, span, D, w, OV, top };
 }
 function zoom(f) { SPAN = Math.max(5, Math.min(180, Math.round(SPAN * f))); drawTL(); }
 $("zIn").onclick = () => zoom(0.66); $("zOut").onclick = () => zoom(1.5);
@@ -595,12 +596,77 @@ function nextCheck() {
   msg(`확인 필요 ${ck.indexOf(i) + 1}/${ck.length} — ${i + 1}번 줄`, "ok");
 }
 $("bChk").onclick = nextCheck;
+// 타임라인: 아무 곳이나 누른 채 좌우로 끌면 영상 위치가 따라감 (위 전체 줄 = 영상 전체, 아래 = 지금 보는 범위)
+// 자막 칸: 양 끝을 끌면 시작·끝(유지 시간), 가운데를 끌면 통째로 옮김. 앞뒤 자막과 겹치지 않게 멈춤
+let TLD = null;
+const TL_EDGE = 7, MIN_DUR = 0.2;
+function tlHit(e) {                  // 마우스 위치 → { t: 시각, area: "ov"/"main", sub: 자막 번호, part: "start"/"end"/"move" }
+  const m = $("tlc")._map; if (!m) return null;
+  const r = $("tlc").getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+  if (py < m.OV) return { t: px / m.w * m.D, area: "ov", px };
+  const t = m.a + px / m.w * m.span, sx = s => (s - m.a) / m.span * m.w;
+  let hit = null;
+  if (py >= m.top + 2 && py <= m.top + 38)
+    L.forEach((l, i) => {
+      const x0 = sx(l.start), x1 = sx(l.end);
+      if (px < x0 - TL_EDGE || px > x1 + TL_EDGE) return;
+      const part = Math.abs(px - x0) <= TL_EDGE ? "start" : Math.abs(px - x1) <= TL_EDGE ? "end" : px > x0 && px < x1 ? "move" : null;
+      if (part && (!hit || i === sel)) hit = { sub: i, part };
+    });
+  return Object.assign({ t, area: "main", px }, hit || {});
+}
+let seekRAF = 0, seekTo = null;
+function seekSoon(t) {               // 끄는 동안 너무 자주 옮기지 않게 (한 화면에 한 번)
+  seekTo = Math.max(0, Math.min(V.duration || t, t));
+  if (seekRAF) return;
+  seekRAF = requestAnimationFrame(() => { seekRAF = 0; if (seekTo != null) { V.currentTime = seekTo; seekTo = null; tick(); } });
+}
 $("tlc").addEventListener("mousedown", e => {
-  const m = $("tlc")._map; if (!m) return;
-  const r = $("tlc").getBoundingClientRect(), px = e.clientX - r.left;
-  const t = e.clientY - r.top < m.OV ? px / m.w * m.D : m.a + px / m.w * m.span;
-  const i = idxAt(t); if (i >= 0) setSel(i, false);
-  V.currentTime = Math.max(0, t); tick();
+  if (e.button !== 0) return;
+  const h = tlHit(e); if (!h) return;
+  const m = $("tlc")._map;
+  e.preventDefault();
+  if (h.sub != null) {
+    setSel(h.sub, false);
+    const l = L[h.sub];
+    TLD = { kind: "sub", part: h.part, i: h.sub, x0: e.clientX, t0: h.t, s0: l.start, e0: l.end, a: m.a, moved: false };
+  } else {
+    TLD = { kind: "scrub", area: h.area, a: h.area === "main" ? m.a : null };
+    const i = idxAt(h.t); if (i >= 0) setSel(i, false);
+    V.pause(); seekSoon(h.t);
+  }
+});
+window.addEventListener("mousemove", e => {
+  if (!TLD) {                                         // 끌 수 있는 곳이면 마우스 모양 바꿈
+    if (e.target !== $("tlc")) return;
+    const h = tlHit(e);
+    $("tlc").style.cursor = !h ? "" : h.part === "start" || h.part === "end" ? "ew-resize" : h.part === "move" ? "grab" : "col-resize";
+    return;
+  }
+  const m = $("tlc")._map, r = $("tlc").getBoundingClientRect(), px = e.clientX - r.left;
+  if (TLD.kind === "scrub") {
+    const t = TLD.area === "ov" ? px / m.w * m.D : TLD.a + px / m.w * m.span;
+    seekSoon(t); return;
+  }
+  const d = (e.clientX - TLD.x0) / m.w * m.span;
+  if (!TLD.moved) { if (Math.abs(e.clientX - TLD.x0) < 3) return; TLD.moved = true; snap(); V.pause(); }
+  const i = TLD.i, l = L[i], lo = i > 0 ? L[i - 1].end : 0, hi = i + 1 < L.length ? L[i + 1].start : (V.duration || 1e9);
+  const r2 = v => Math.round(v * 100) / 100;
+  if (TLD.part === "start") { l.start = r2(Math.min(TLD.e0 - MIN_DUR, Math.max(lo, TLD.s0 + d))); seekSoon(l.start + 0.001); }
+  else if (TLD.part === "end") { l.end = r2(Math.max(TLD.s0 + MIN_DUR, Math.min(hi, TLD.e0 + d))); seekSoon(Math.max(l.start, l.end - 0.05)); }
+  else { const len = TLD.e0 - TLD.s0, ns = Math.min(hi - len, Math.max(lo, TLD.s0 + d)); l.start = r2(ns); l.end = r2(ns + len); seekSoon(l.start + 0.001); }
+  $("tlc").style.cursor = TLD.part === "move" ? "grabbing" : "ew-resize";
+  msg(`${TLD.i + 1}번 줄 ${fmt(l.start, 2)} ~ ${fmt(l.end, 2)} (${(l.end - l.start).toFixed(2)}초)`);
+  drawTL();
+});
+window.addEventListener("mouseup", () => {
+  if (!TLD) return;
+  const d = TLD; TLD = null;
+  if (d.kind === "sub") {
+    if (d.moved) { render(); setSel(d.i, false); save(); }
+    else { V.currentTime = Math.max(0, d.t0); tick(); }          // 끌지 않고 누르기만 하면 예전처럼 그 위치로
+  }
+  drawTL();
 });
 
 // ---------- 단축키 ----------
