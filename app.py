@@ -3235,6 +3235,23 @@ def sub_style():
     return jsonify(style=subrender.load_style(), fonts=subrender.font_list(), default=subrender.DEFAULT_STYLE)
 
 
+@app.post("/sub-preview")
+def sub_preview():
+    """자막 화면 미리보기: 영상에 입힐 때와 똑같은 방식으로 그린 자막 그림 (PNG) + 위치. 아직 저장 안 한 모양(style)도 바로 보여 줌"""
+    import subrender, base64, io
+    b = request.get_json(silent=True) or {}
+    H = int(b.get("H") or 1080)
+    W = int(b.get("W") or round(H * 16 / 9))
+    st = b.get("style") or subrender.load_style()
+    try:
+        img, x0, y0 = subrender.make_image(b.get("text") or "", bool(b.get("nar")), st, W, H)
+    except Exception as e:
+        return jsonify(error=str(e)[:200]), 400
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return jsonify(png="data:image/png;base64," + base64.b64encode(buf.getvalue()).decode(), x=x0, y=y0, w=img.width, h=img.height, W=W, H=H)
+
+
 @app.get("/fontfile/<path:name>")
 def font_file(name):
     import subrender

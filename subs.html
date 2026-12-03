@@ -25,7 +25,14 @@
   #stage video{width:100%;max-height:60vh;display:block;object-fit:contain}
   /* 방송본부 자막 샘플 기준: 가로 가운데, 글자 높이 ≈ 영상 높이 4%, 글자 아래 끝이 영상 아래에서 ≈ 11% 위, 흰 글자 + 얇은 검은 테두리 */
   @font-face{font-family:"SubKR";src:url("/fonts/NotoSansKR-Medium.otf") format("opentype");font-weight:500}
-  #cap{position:absolute;text-align:center;line-height:1.38;pointer-events:none}
+  #cap{position:absolute;left:0;top:0;right:0;bottom:0;pointer-events:none;overflow:hidden}
+  #cap img{position:absolute;display:block;image-rendering:auto}
+  #styleBox{max-height:calc(100vh - 80px);overflow:auto}
+  #styleBox .sec{margin:12px 0 4px;font-size:13px;font-weight:700;color:var(--acc)}
+  #styleBox .r span.seg2{width:auto;display:flex;gap:4px;text-align:left}
+  #styleBox .seg2 button{padding:3px 10px;font-size:13px;white-space:nowrap}
+  #styleBox .seg2 button.on{background:var(--acc);color:#1c1917;border-color:var(--acc)}
+  #styleBox input[type=text]{flex:1;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:5px 7px;font:inherit;font-size:14px}
   #tear{display:none!important;align-items:center;gap:8px;height:22px;padding:0 10px;margin-bottom:4px;border-radius:6px;background:var(--panel);color:var(--sub,#999);font-size:12px;cursor:grab;user-select:none;touch-action:none;line-height:1}
   #tear:active{cursor:grabbing}
   #tear.out{background:var(--acc);color:#1a120a}
@@ -97,14 +104,31 @@
 <main>
   <div id="styleBox">
     <h3>자막 모양 <span class="muted" style="font-size:13px;font-weight:400">— 모든 작업에 같이 적용돼요</span></h3>
-    <div class="r"><label>글꼴</label><select id="sFont"></select></div>
-    <div class="r"><label>글자 크기</label><input type="range" id="sSize" min="0.025" max="0.08" step="0.001"><span id="vSize"></span></div>
-    <div class="r"><label>높이 (아래에서)</label><input type="range" id="sBottom" min="0.02" max="0.3" step="0.002"><span id="vBottom"></span></div>
-    <div class="r"><label>글자색</label><input type="color" id="sColor"><label style="width:auto;margin-left:10px">테두리색</label><input type="color" id="sOutline"></div>
-    <div class="r"><label>테두리 두께</label><input type="range" id="sOutW" min="0" max="0.15" step="0.005"><span id="vOutW"></span></div>
-    <div class="r"><label>모든 자막 상자</label><input type="checkbox" id="sBox"><span class="muted" style="width:auto;text-align:left">자막 뒤에 반투명 검은 상자</span></div>
+    <div class="muted" style="font-size:13px">왼쪽 영상에 바로 보여요. 영상에 입힐 때도 보이는 그대로 들어가요.</div>
+    <div class="sec">글꼴</div>
+    <div class="r"><input type="text" id="sFontQ" placeholder="글꼴 이름으로 찾기 (이 PC에 깔린 글꼴 전부)"></div>
+    <div class="r"><select id="sFont" size="6" style="height:132px"></select></div>
+    <div class="r"><label>글자 크기</label><input type="range" id="sSize" min="0.025" max="0.1" step="0.001"><span id="vSize"></span></div>
+    <div class="r"><label>높이 (아래에서)</label><input type="range" id="sBottom" min="0.02" max="0.4" step="0.002"><span id="vBottom"></span></div>
+    <div class="r"><label>줄 간격</label><input type="range" id="sGap" min="1" max="2" step="0.02"><span id="vGap"></span></div>
+    <div class="sec">글자 색</div>
+    <div class="r"><label>채우기</label><span class="seg2" id="sFill"><button data-f="solid">한 색</button><button data-f="grad">그라데이션</button></span></div>
+    <div class="r"><label id="lColor">글자색</label><input type="color" id="sColor"><label id="lColor2" style="width:auto;margin-left:10px">아래색</label><input type="color" id="sColor2"></div>
+    <div class="sec">테두리</div>
+    <div class="r"><label>테두리색</label><input type="color" id="sOutline"></div>
+    <div class="r"><label>테두리 두께</label><input type="range" id="sOutW" min="0" max="0.2" step="0.005"><span id="vOutW"></span></div>
+    <div class="sec">그림자</div>
+    <div class="r"><label>그림자 넣기</label><input type="checkbox" id="sShadow"><label style="width:auto;margin-left:10px">색</label><input type="color" id="sShC"></div>
+    <div class="r shOnly"><label>진하기</label><input type="range" id="sShA" min="0.1" max="1" step="0.05"><span id="vShA"></span></div>
+    <div class="r shOnly"><label>거리</label><input type="range" id="sShD" min="0" max="0.2" step="0.005"><span id="vShD"></span></div>
+    <div class="r shOnly"><label>번짐</label><input type="range" id="sShB" min="0" max="0.3" step="0.005"><span id="vShB"></span></div>
+    <div class="sec">글상자 (자막 뒤 상자)</div>
+    <div class="r"><label>모든 자막 상자</label><input type="checkbox" id="sBox"><label style="width:auto;margin-left:10px">색</label><input type="color" id="sBoxC"></div>
+    <div class="r"><label>상자 진하기</label><input type="range" id="sBoxA" min="0.1" max="1" step="0.05"><span id="vBoxA"></span></div>
+    <div class="r"><label>안쪽 여백</label><input type="range" id="sPad" min="0.1" max="1.2" step="0.02"><span id="vPad"></span></div>
+    <div class="r"><label>모서리 둥글기</label><input type="range" id="sRound" min="0" max="1" step="0.02"><span id="vRound"></span></div>
     <div class="r"><label>나레이션 상자</label><input type="range" id="sNarA" min="0.3" max="1" step="0.05"><span id="vNarA"></span></div>
-    <div class="muted" style="font-size:13px;margin:6px 0 10px">줄마다 <b>상자</b> 버튼을 누르면 그 줄만 나레이션처럼 검은 상자가 깔려요.</div>
+    <div class="muted" style="font-size:13px;margin:6px 0 10px">줄마다 <b>상자</b> 버튼을 누르면 그 줄만 나레이션처럼 상자가 깔려요 (테두리·그림자 없이).</div>
     <div class="r"><button id="sReset">기본값 (방송본부 샘플)</button><span style="flex:1"></span><button id="sClose">닫기</button></div>
   </div>
   <div id="left">
@@ -196,55 +220,51 @@ $("dlSrc").href = `/review/${JID}/subs.srt?field=src`;
 let ST = { font: "NotoSansKR-Medium.otf", size: 0.046, bottom: 0.096, color: "#ffffff", outline: "#000000", outline_w: 0.05, box: false,
   box_color: "#000000", box_alpha: 0.6, nar_box_alpha: 0.85 }, ST_DEF = null, stT = null;
 function hexA(h, a) { const n = parseInt(h.slice(1), 16); return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; }
-function loadFont() {
-  try { const f = new FontFace("SubSel", `url(/fontfile/${encodeURIComponent(ST.font)})`); f.load().then(ff => { document.fonts.add(ff); showCap(true); }).catch(() => {}); } catch (e) {}
-  if (PW && !PW.closed) fontTo(PW);
+function loadFont() { showCap(true); }        // 미리보기 그림은 생성기가 이 PC 글꼴로 그려서 보내 줌
+let FONTS = [];
+function fontOptions() {
+  const q = ($("sFontQ").value || "").trim().toLowerCase();
+  const list = FONTS.filter(f => !q || f.label.toLowerCase().includes(q) || f.file.toLowerCase().includes(q));
+  if (!list.some(f => f.file === ST.font)) { const cur = FONTS.find(f => f.file === ST.font); if (cur) list.unshift(cur); }
+  $("sFont").innerHTML = list.map(f => `<option value="${esc(f.file)}"${f.ko ? "" : ' style="color:#8a8580"'}>${esc(f.label)}</option>`).join("");
+  $("sFont").value = ST.font;
 }
+const pct = v => Math.round(v * 100) + "%";
 function fillStyle() {
-  $("sFont").value = ST.font; $("sSize").value = ST.size; $("sBottom").value = ST.bottom; $("sColor").value = ST.color;
-  $("sOutline").value = ST.outline; $("sOutW").value = ST.outline_w; $("sBox").checked = !!ST.box; $("sNarA").value = ST.nar_box_alpha;
-  $("vSize").textContent = (ST.size * 100).toFixed(1) + "%"; $("vBottom").textContent = (ST.bottom * 100).toFixed(1) + "%";
-  $("vOutW").textContent = Math.round(ST.outline_w * 100) + "%"; $("vNarA").textContent = Math.round(ST.nar_box_alpha * 100) + "%";
+  $("sSize").value = ST.size; $("sBottom").value = ST.bottom; $("sGap").value = ST.line_gap; $("sColor").value = ST.color; $("sColor2").value = ST.color2;
+  $("sOutline").value = ST.outline; $("sOutW").value = ST.outline_w; $("sShadow").checked = !!ST.shadow; $("sShC").value = ST.shadow_color;
+  $("sShA").value = ST.shadow_alpha; $("sShD").value = ST.shadow_dist; $("sShB").value = ST.shadow_blur;
+  $("sBox").checked = !!ST.box; $("sBoxC").value = ST.box_color; $("sBoxA").value = ST.box_alpha; $("sPad").value = ST.box_pad; $("sRound").value = ST.box_round;
+  $("sNarA").value = ST.nar_box_alpha;
+  $("vSize").textContent = (ST.size * 100).toFixed(1) + "%"; $("vBottom").textContent = (ST.bottom * 100).toFixed(1) + "%"; $("vGap").textContent = (+ST.line_gap).toFixed(2);
+  $("vOutW").textContent = pct(ST.outline_w); $("vShA").textContent = pct(ST.shadow_alpha); $("vShD").textContent = pct(ST.shadow_dist); $("vShB").textContent = pct(ST.shadow_blur);
+  $("vBoxA").textContent = pct(ST.box_alpha); $("vPad").textContent = pct(ST.box_pad); $("vRound").textContent = pct(ST.box_round); $("vNarA").textContent = pct(ST.nar_box_alpha);
+  $("sFill").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.f === (ST.fill || "solid")));
+  const g = ST.fill === "grad"; $("lColor").textContent = g ? "위쪽 색" : "글자색"; $("lColor2").style.display = $("sColor2").style.display = g ? "" : "none";
+  document.querySelectorAll("#styleBox .shOnly").forEach(e => e.style.opacity = ST.shadow ? 1 : .45);
+  if ($("sFont").value !== ST.font) $("sFont").value = ST.font;
 }
 function styleChanged() {
-  ST = { ...ST, font: $("sFont").value, size: +$("sSize").value, bottom: +$("sBottom").value, color: $("sColor").value, outline: $("sOutline").value,
-    outline_w: +$("sOutW").value, box: $("sBox").checked, nar_box_alpha: +$("sNarA").value };
+  ST = { ...ST, font: $("sFont").value || ST.font, size: +$("sSize").value, bottom: +$("sBottom").value, line_gap: +$("sGap").value,
+    color: $("sColor").value, color2: $("sColor2").value, outline: $("sOutline").value, outline_w: +$("sOutW").value,
+    shadow: $("sShadow").checked, shadow_color: $("sShC").value, shadow_alpha: +$("sShA").value, shadow_dist: +$("sShD").value, shadow_blur: +$("sShB").value,
+    box: $("sBox").checked, box_color: $("sBoxC").value, box_alpha: +$("sBoxA").value, box_pad: +$("sPad").value, box_round: +$("sRound").value,
+    nar_box_alpha: +$("sNarA").value };
   fillStyle(); showCap(true);
   clearTimeout(stT); stT = setTimeout(() => fetch("/sub-style", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(ST) }), 400);
 }
 fetch("/sub-style").then(r => r.json()).then(d => {
-  ST = d.style; ST_DEF = d.default;
-  $("sFont").innerHTML = d.fonts.map(f => `<option value="${esc(f.file)}">${esc(f.label)}</option>`).join("");
-  fillStyle(); loadFont(); showCap(true);
-}).catch(() => {});
-["sSize", "sBottom", "sColor", "sOutline", "sOutW", "sBox", "sNarA"].forEach(id => $(id).addEventListener("input", styleChanged));
-$("sFont").addEventListener("change", () => { styleChanged(); loadFont(); });
-$("bStyle").onclick = () => { $("styleBox").style.display = $("styleBox").style.display === "block" ? "none" : "block"; };
-$("sClose").onclick = () => $("styleBox").style.display = "none";
-$("sReset").onclick = () => { if (ST_DEF) { ST = { ...ST_DEF }; fillStyle(); styleChanged(); loadFont(); } };
-// ---------- 다른 받아쓰기로 바꾸고 그 줄만 다시 번역 ----------
-function useAlt(i, btn) {
-  const l = L[i]; if (!l || !l.alt) return;
-  snap();
-  if (l.alt_ko !== undefined) {                        // 미리 번역해 둔 게 있으면 바로 바꿈 (기다림 없음)
-    [l.src, l.alt] = [l.alt, l.src]; [l.ko, l.alt_ko] = [l.alt_ko, l.ko || ""];
-    render(); save(); msg(`${i + 1}번 줄을 다르게 들은 말로 바꿨어요 (다시 누르면 원래대로 · Ctrl+Z)`, "ok"); return;
-  }
-  const old = l.src; l.src = l.alt; l.alt = old;
-  btn.disabled = true; btn.textContent = "번역 중…";
-  msg("이 줄을 다시 번역하는 중… (처음 한 번은 번역 모델을 띄우느라 30초~1분)");
-  const ctx = L.slice(Math.max(0, i - 4), i).map(x => [x.src, x.ko || ""]);
-  fetch(`/review/${JID}/subs/line-tr`, { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ src: l.src, ctx, profile: $("pSel").value }) }).then(r => r.json()).then(r => {
-      if (r.error) { l.alt = l.src; l.src = old; msg(r.error, "bad"); render(); return; }
-      l.ko = r.ko; render(); save(); msg(`${i + 1}번 줄을 바꿨어요 (되돌리기: Ctrl+Z)`, "ok");
-    }).catch(() => { l.alt = l.src; l.src = old; render(); msg("번역 실패", "bad"); });
-}
-// ---------- 자막 컨셉 ----------
-fetch("/profiles").then(r => r.json()).then(ps => {
-  $("pSel").innerHTML = ps.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("") + `<option value="__edit">자막 스타일 고치기…</option>`;
-  fetch(`/review/${JID}/subs`).then(r => r.json()).then(d => { if (d.subs && d.subs.profile) $("pSel").value = d.subs.profile; });
+  ST = d.style; ST_DEF = d.default; FONTS = d.fonts;
+  fontOptions(); fillStyle(); showCap(true);
 });
+["sSize", "sBottom", "sGap", "sColor", "sColor2", "sOutline", "sOutW", "sShadow", "sShC", "sShA", "sShD", "sShB", "sBox", "sBoxC", "sBoxA", "sPad", "sRound", "sNarA"]
+  .forEach(id => $(id).addEventListener("input", styleChanged));
+$("sFont").addEventListener("change", styleChanged);
+$("sFontQ").addEventListener("input", fontOptions);
+$("sFill").querySelectorAll("button").forEach(b => b.onclick = () => { ST.fill = b.dataset.f; fillStyle(); styleChanged(); });
+$("bStyle").onclick = () => { $("styleBox").style.display = $("styleBox").style.display === "block" ? "none" : "block"; showCap(true); };
+$("sClose").onclick = () => { $("styleBox").style.display = "none"; showCap(true); };
+$("sReset").onclick = () => { if (ST_DEF) { ST = { ...ST_DEF }; fillStyle(); styleChanged(); } };
 $("pSel").onchange = () => { if ($("pSel").value === "__edit") { window.open("/subtitle-style", "_blank"); $("pSel").selectedIndex = 0; } };
 $("bRetr").onclick = () => {
   if (!confirm(`'${$("pSel").selectedOptions[0].text}' 컨셉으로 번역만 다시 할까요?\n받아쓰기는 그대로 두고 한국어만 새로 만들어요. 지금까지 고친 한국어 자막은 새 번역으로 바뀌어요.`)) return;
@@ -448,25 +468,37 @@ function wrapKo(t) {                 // 한 줄이 20자를 넘으면 가운데 
     return best < 0 ? u : u.slice(0, best) + "\n" + u.slice(best + 1);
   }).join("\n");
 }
+const CAPC = new Map();          // 자막 그림 기억 (같은 글·같은 모양이면 다시 안 그림)
+let capKey = "", capWant = "";
 function showCap() {
   const i = idxAt(V.currentTime);
-  const txt = i < 0 ? "" : (showKo ? L[i].ko : L[i].src) || "";
-  const t2 = wrapKo(txt.trim());
-  const boxed = i >= 0 && showKo && (ST.box || L[i].nar);
-  CAP.innerHTML = t2 ? `<span class="${/^- /.test(t2) ? "dlg" : ""}${boxed ? " box" : ""}">${esc(t2)}</span>` : "";
+  let txt = i < 0 ? "" : (showKo ? L[i].ko : L[i].src) || "";
+  let nar = i >= 0 && showKo && !!L[i].nar;
+  if (!txt.trim() && $("styleBox").style.display === "block") { txt = "자막 모양 미리보기예요\n- 두 줄도 이렇게 보여요"; nar = false; }   // 모양 고르는 중엔 예시 글
   // 영상이 실제로 그려진 칸(위아래·양옆 검은 여백 뺀 곳) 기준으로 크기·위치를 맞춤
-  const ew = V.clientWidth, eh = V.clientHeight, ar = (V.videoWidth || 16) / (V.videoHeight || 9);
+  const ew = V.clientWidth, eh = V.clientHeight, vw = V.videoWidth || 1920, vh = V.videoHeight || 1080, ar = vw / vh;
   let cw = ew, ch = ew / ar;
   if (ch > eh) { ch = eh; cw = eh * ar; }
-  const ox = (ew - cw) / 2, oy = (eh - ch) / 2, c = CAP;
-  c.style.left = ox + "px"; c.style.width = cw + "px";
-  c.style.bottom = (eh - oy - ch + ch * ST.bottom) + "px";
-  c.style.fontSize = Math.max(10, ch * ST.size) + "px";
-  const sp = c.firstElementChild;
-  if (sp) {
-    sp.style.color = ST.color; sp.style.fontFamily = `"SubSel","SubKR","Malgun Gothic",sans-serif`;
-    sp.style.webkitTextStroke = sp.classList.contains("box") && i >= 0 && L[i].nar ? "0" : `${ST.outline_w * 2}em ${ST.outline}`;
-    sp.style.background = sp.classList.contains("box") ? hexA(ST.box_color, i >= 0 && L[i].nar ? ST.nar_box_alpha : ST.box_alpha) : "";
+  const ox = (ew - cw) / 2, oy = (eh - ch) / 2;
+  const H = Math.min(1080, vh), W = Math.round(H * ar);
+  const t = txt.trim();
+  const key = JSON.stringify([t, nar, H, W, ST]);
+  const put = r => {
+    const k = cw / r.W;
+    CAP.innerHTML = `<img src="${r.png}" style="left:${ox + r.x * k}px;top:${oy + r.y * k}px;width:${r.w * k}px;height:${r.h * k}px">`;
+  };
+  const lay = key + "|" + [ox, oy, cw].map(v => v.toFixed(1)).join(",");   // 그림·자리가 바뀔 때만 다시 넣음 (재생 중 매 화면마다 넣지 않게)
+  if (!t) { if (capKey) { CAP.innerHTML = ""; capKey = ""; } }
+  else if (CAPC.has(key)) { if (capKey !== lay || !CAP.firstElementChild) { put(CAPC.get(key)); capKey = lay; } }
+  else if (capWant !== key) {
+    capWant = key;
+    fetch("/sub-preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: t, nar, H, W, style: ST }) })
+      .then(r => r.json()).then(r => {
+        if (r.error) return;
+        if (CAPC.size > 200) CAPC.clear();
+        CAPC.set(key, r);
+        if (capWant === key) { capWant = ""; showCap(); }
+      }).catch(() => { capWant = ""; });
   }
   if (i !== nowIdx) {
     const o = rowEl(nowIdx); if (o) o.classList.remove("now");

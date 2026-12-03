@@ -1,6 +1,6 @@
 """자막을 영상에 입히기: 자막 스타일(글꼴·크기·위치·색·테두리·상자)과 자막 한 장면을 그림으로 만들어 YUV 프레임에 섞기.
 검수 화면 미리보기(subs.html)와 같은 비율 기준(영상 높이 대비)을 씀"""
-import os, json, glob
+import os, json, glob, hashlib
 import numpy as np
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -18,6 +18,16 @@ DEFAULT_STYLE = {
     "box_alpha": 0.6,
     "nar_box_alpha": 0.85,             # 나레이션 줄(상자 표시한 줄)의 상자 진하기
     "line_gap": 1.38,                  # 줄 간격 (글자 크기 배수)
+    # ---- 꾸미기 (기본은 다 꺼짐 → 예전과 똑같이 나옴)
+    "fill": "solid",                   # 글자 채우기: solid(한 색) / grad(위→아래 두 색)
+    "color2": "#ffd24a",               # 그라데이션 아래쪽 색
+    "shadow": False,                   # 그림자
+    "shadow_color": "#000000",
+    "shadow_alpha": 0.7,
+    "shadow_dist": 0.06,               # 그림자 거리 = 글자 크기 × (오른쪽 아래로)
+    "shadow_blur": 0.08,               # 그림자 번짐 = 글자 크기 ×
+    "box_pad": 0.45,                   # 상자 안쪽 여백 = 글자 크기 ×
+    "box_round": 0.0,                  # 상자 모서리 둥글기 = 글자 크기 ×
 }
 
 # 윈도우에 흔히 있는 한글 글꼴 (있는 것만 목록에 보임)
@@ -61,15 +71,64 @@ def font_path(name):
     return os.path.join(ROOT, "fonts", DEFAULT_STYLE["font"])
 
 
+FONT_CACHE = os.path.join(ROOT, "settings", "font_list.json")
+KO_NAMES = dict((f, l) for l, f in WIN_FONTS)
+
+
+def _font_info(p):
+    """글꼴 파일 → (이름, 한글이 되는지). 못 읽으면 None"""
+    from PIL import ImageFont
+    try:
+        f = ImageFont.truetype(p, 40)
+        fam, sty = f.getname()
+        from PIL import Image, ImageDraw
+
+        def look(ch):                                # 그 글자를 그린 모양 (없는 글자는 빈 네모 같은 '없음' 모양으로 그려짐)
+            im = Image.new("L", (60, 60), 0)
+            ImageDraw.Draw(im).text((5, 5), ch, font=f, fill=255)
+            return im.tobytes()
+        ko = look("한") != look("\U0010FFFD") and any(look("한"))
+        name = fam + ("" if not sty or sty.lower() in ("regular", "normal", "book", "roman") else " " + sty)
+        return name, bool(ko)
+    except Exception:
+        return None
+
+
 def font_list():
-    """고를 수 있는 글꼴: 생성기에 들어 있는 글꼴 + 이 PC에 있는 한글 글꼴"""
+    """고를 수 있는 글꼴: 생성기에 들어 있는 글꼴 + 이 PC에 설치된 글꼴 전부 (한글이 되는 것 먼저).
+    글꼴이 수백 개라 처음 한 번만 읽고 기억해 둠 (글꼴 폴더가 바뀌면 다시 읽음)"""
+    files = []
+    for d in font_dirs():
+        for ext in ("*.ttf", "*.otf", "*.ttc", "*.TTF", "*.OTF", "*.TTC"):
+            files += glob.glob(os.path.join(d, ext))
+    seen, uniq = set(), []
+    for p in files:
+        b = os.path.basename(p)
+        if b.lower() not in seen:
+            seen.add(b.lower()); uniq.append(p)
+    key = hashlib.md5("|".join(sorted(f"{os.path.basename(p)}:{os.path.getsize(p)}" for p in uniq)).encode()).hexdigest()
+    try:
+        c = json.load(open(FONT_CACHE, encoding="utf-8"))
+        if c.get("key") == key:
+            return c["list"]
+    except Exception:
+        pass
     out = []
-    for p in sorted(glob.glob(os.path.join(ROOT, "fonts", "*.[ot]tf"))):
-        nm = os.path.basename(p)
-        out.append({"file": nm, "label": "본고딕(Noto Sans KR) " + nm.split("-")[-1].split(".")[0] if nm.startswith("NotoSansKR") else nm})
-    for label, f in WIN_FONTS:
-        if any(os.path.exists(os.path.join(d, f)) for d in font_dirs()[1:]):
-            out.append({"file": f, "label": label})
+    for p in uniq:
+        inf = _font_info(p)
+        if not inf:
+            continue
+        nm, ko = inf
+        b = os.path.basename(p)
+        mine = os.path.dirname(p) == os.path.join(ROOT, "fonts")
+        label = KO_NAMES.get(b) or ("본고딕(Noto Sans KR) " + b.split("-")[-1].split(".")[0] if b.startswith("NotoSansKR") else nm)
+        out.append({"file": b, "label": label + ("" if ko else "  (한글 안 됨)"), "ko": ko, "mine": mine})
+    out.sort(key=lambda x: (not x["mine"], not x["ko"], x["label"].lower()))
+    try:
+        os.makedirs(os.path.dirname(FONT_CACHE), exist_ok=True)
+        json.dump({"key": key, "list": out}, open(FONT_CACHE, "w", encoding="utf-8"), ensure_ascii=False)
+    except Exception:
+        pass
     return out
 
 
@@ -118,36 +177,11 @@ class Overlay:
         """k번째 자막 → (BGR 실수, 투명도, X0, Y0) — 크로마 칸에 맞게 짝수 위치"""
         if k in self.cache:
             return self.cache[k]
-        from PIL import Image, ImageDraw
-        c, st, W, H = self.cues[k], self.st, self.W, self.H
-        f = self._font()
-        fs = f.size
-        lines = [x for l in c["ko"].strip().split("\n") for x in _wrap(l)]
-        dlg = len(lines) > 1 and all(l.startswith("-") for l in lines)      # 두 사람 대사: 줄 왼쪽 맞춤 덩어리를 가운데에
-        sw = max(1, int(round(fs * st["outline_w"])))
-        lh = int(round(fs * st["line_gap"]))
-        tmp = ImageDraw.Draw(Image.new("L", (1, 1)))
-        widths = [tmp.textlength(l, font=f) for l in lines]
-        bw = int(max(widths)) + 2 * sw
-        bh = lh * (len(lines) - 1) + fs + 2 * sw
-        box = st["box"] or c.get("nar")
-        pad = int(fs * 0.45) if box else 0
-        cw, chh = bw + 2 * pad + 4, bh + 2 * pad + int(fs * 0.3) + 4
-        img = Image.new("RGBA", (cw, chh), (0, 0, 0, 0))
-        d = ImageDraw.Draw(img)
-        if box:
-            a = st["nar_box_alpha"] if c.get("nar") else st["box_alpha"]
-            d.rectangle([0, 0, cw - 1, chh - 1], fill=_rgb(st["box_color"]) + (int(255 * a),))
-        for j, l in enumerate(lines):
-            x = pad + sw + 2 + (0 if dlg else (bw - 2 * sw - widths[j]) / 2)
-            y = pad + sw + 2 + j * lh
-            d.text((x, y), l, font=f, fill=_rgb(st["color"]) + (255,),
-                   stroke_width=0 if box and c.get("nar") else sw, stroke_fill=_rgb(st["outline"]) + (255,))
+        c, W, H = self.cues[k], self.W, self.H
+        img, X0, Y0 = make_image(c["ko"], bool(c.get("nar")), self.st, W, H, self._font())
         a = np.asarray(img, np.float32)
-        X0 = int((W - cw) / 2)
-        Y0 = int(H - H * st["bottom"] - chh + int(fs * 0.3))
         X0, Y0 = max(0, X0 - X0 % 2), max(0, Y0 - Y0 % 2)
-        a = a[:max(0, min(chh, H - Y0)), :max(0, min(cw, W - X0))]
+        a = a[:max(0, min(a.shape[0], H - Y0)), :max(0, min(a.shape[1], W - X0))]
         h2, w2 = a.shape[0] - a.shape[0] % 2, a.shape[1] - a.shape[1] % 2
         a = a[:h2, :w2]
         bgr = np.ascontiguousarray(a[..., [2, 1, 0]])
@@ -167,6 +201,81 @@ class Overlay:
             return False
         yf.blend(X0, Y0, bgr, alpha)
         return True
+
+
+def make_image(text, nar, st, W, H, font=None):
+    """자막 한 장면 그림 (RGBA) + 영상 안 위치 (X0, Y0). 영상에 입힐 때와 자막 화면 미리보기가 똑같이 이걸 씀
+    겹치는 순서 (아래→위): 상자 → 그림자 → 테두리 → 글자(한 색 또는 위→아래 그라데이션)"""
+    from PIL import Image, ImageDraw, ImageFont, ImageFilter
+    st = {**DEFAULT_STYLE, **(st or {})}
+    f = font or ImageFont.truetype(font_path(st["font"]), max(8, int(round(H * st["size"]))))
+    fs = f.size
+    lines = [x for l in (text or "").strip().split("\n") for x in _wrap(l)] or [""]
+    dlg = len(lines) > 1 and all(l.startswith("-") for l in lines)      # 두 사람 대사: 줄 왼쪽 맞춤 덩어리를 가운데에
+    sw = max(1, int(round(fs * st["outline_w"]))) if st["outline_w"] > 0 else 0
+    lh = int(round(fs * st["line_gap"]))
+    tmp = ImageDraw.Draw(Image.new("L", (1, 1)))
+    widths = [tmp.textlength(l, font=f) for l in lines]
+    bw = int(max(widths)) + 2 * sw
+    bh = lh * (len(lines) - 1) + fs + 2 * sw
+    box = st["box"] or nar
+    pad = int(fs * st["box_pad"]) if box else 0
+    sh_on = st["shadow"] and not (box and nar)
+    sd, sb = (int(round(fs * st["shadow_dist"])), int(round(fs * st["shadow_blur"]))) if sh_on else (0, 0)
+    m = (sd + 3 * sb + 2) if sh_on else 0          # 그림자가 잘리지 않게 바깥 여유
+    cw0, ch0 = bw + 2 * pad + 4, bh + 2 * pad + int(fs * 0.3) + 4      # 예전 그림 크기 (위치 기준)
+    cw, chh = cw0 + 2 * m, ch0 + 2 * m
+    ox, oy = m, m
+    no_stroke = box and nar
+    # 글자 모양(채우기)·테두리 모양을 흑백 그림으로
+    fillm = Image.new("L", (cw, chh), 0)
+    strokem = Image.new("L", (cw, chh), 0)
+    df, ds = ImageDraw.Draw(fillm), ImageDraw.Draw(strokem)
+    for j, l in enumerate(lines):
+        x = ox + pad + sw + 2 + (0 if dlg else (bw - 2 * sw - widths[j]) / 2)
+        y = oy + pad + sw + 2 + j * lh
+        df.text((x, y), l, font=f, fill=255)
+        if sw and not no_stroke:
+            ds.text((x, y), l, font=f, fill=255, stroke_width=sw, stroke_fill=255)
+    img = Image.new("RGBA", (cw, chh), (0, 0, 0, 0))
+    if box:
+        a = st["nar_box_alpha"] if nar else st["box_alpha"]
+        bl = Image.new("RGBA", (cw, chh), (0, 0, 0, 0))
+        r = int(fs * st["box_round"])
+        ImageDraw.Draw(bl).rounded_rectangle([ox, oy, ox + cw0 - 1, oy + ch0 - 1], radius=r, fill=_rgb(st["box_color"]) + (int(255 * a),))
+        img = Image.alpha_composite(img, bl)
+    shape = strokem if (sw and not no_stroke) else fillm
+    if sh_on:
+        sm = Image.new("L", (cw, chh), 0)
+        sm.paste(shape, (sd, sd))
+        if sb:
+            sm = sm.filter(ImageFilter.GaussianBlur(sb))
+        sm = sm.point(lambda v: int(v * st["shadow_alpha"]))
+        img = Image.alpha_composite(img, Image.merge("RGBA", (*Image.new("RGB", (cw, chh), _rgb(st["shadow_color"])).split(), sm)))
+    if sw and not no_stroke:
+        img = Image.alpha_composite(img, Image.merge("RGBA", (*Image.new("RGB", (cw, chh), _rgb(st["outline"])).split(), strokem)))
+    if st["fill"] == "grad":                       # 글자 위쪽 끝 → 아래쪽 끝으로 두 색이 바뀜 (줄마다)
+        col = np.zeros((chh, cw, 3), np.float32)
+        c1, c2 = np.array(_rgb(st["color"]), np.float32), np.array(_rgb(st["color2"]), np.float32)
+        col[:] = c1
+        for j in range(len(lines)):
+            y0 = oy + pad + sw + 2 + j * lh
+            bb = f.getbbox(lines[j] or "가")
+            t0, t1 = y0 + bb[1], y0 + bb[3]
+            ys = np.arange(max(0, t0), min(chh, t1 + 1))
+            if len(ys):
+                tt = ((ys - t0) / max(1, t1 - t0)).clip(0, 1)[:, None, None]
+                col[ys] = c1 * (1 - tt) + c2 * tt
+        rgb = Image.fromarray(np.clip(col + 0.5, 0, 255).astype(np.uint8), "RGB")
+    else:
+        rgb = Image.new("RGB", (cw, chh), _rgb(st["color"]))
+    img = Image.alpha_composite(img, Image.merge("RGBA", (*rgb.split(), fillm)))
+    X0 = int((W - cw0) / 2) - m
+    Y0 = int(H - H * st["bottom"] - ch0 + int(fs * 0.3)) - m
+    if X0 < 0 or Y0 < 0:                            # 화면 밖으로 나간 부분은 잘라 냄
+        img = img.crop((max(0, -X0), max(0, -Y0), cw, chh))
+        X0, Y0 = max(0, X0), max(0, Y0)
+    return img, X0, Y0
 
 
 def cues_of(subs_json):
