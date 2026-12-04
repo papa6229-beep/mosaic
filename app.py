@@ -1999,6 +1999,20 @@ def _start_one(path):
     return jid
 
 
+def _ins_job(src, parent):
+    """검수 화면에서 끼워 넣은 영상: 따로 블러 작업을 하나 만들어 자동 블러를 돌림 (그 영상도 검수 화면에서 블러를 고칠 수 있게).
+    설정은 기본값 (블러 크기 등은 검수 화면에서 고침)"""
+    jid = uuid.uuid4().hex[:8]
+    d = os.path.join(JOBS, jid)
+    os.makedirs(d)
+    json.dump({"parent": parent}, open(os.path.join(d, "parent.json"), "w"))
+    params = {}
+    state[jid] = {"pct": 0, "msg": "앞 작업이 끝나길 기다리는 중", "done": False, "name": os.path.basename(src) + " (끼워 넣은 영상)",
+                  "added": time.time(), "main": True, "subs_on": False, "ins_of": parent}
+    threading.Thread(target=run_job, args=(jid, src, params), daemon=True).start()
+    return jid
+
+
 night = {"on": False}     # 밤샘 모드: 켜 두면 다음 단계부터 CPU를 전부, 보통 우선순위로 씀 (컴퓨터를 안 쓸 때)
 
 
@@ -3124,6 +3138,76 @@ def clips_add():
     return jsonify(kind="clip", name=nm, path=p)
 
 
+@app.post("/review/<jid>/ins-job")
+def review_ins_job(jid):
+    """끼워 넣을 영상의 블러 작업을 만듦 → 그 작업 번호 (끼워 넣은 영상도 검수 화면에서 블러를 넣고 고칠 수 있게)"""
+    if not _jdir(jid):
+        return jsonify(error="없는 작업"), 404
+    path = ((request.get_json(silent=True) or {}).get("path") or "").strip()
+    if not path or not os.path.isfile(path):
+        return jsonify(error="끼워 넣을 영상 파일이 없어요: " + path), 400
+    return jsonify(jid=_ins_job(path, os.path.basename(jid)))
+
+
+def _ins_info(it):
+    """끼워 넣은 영상 하나의 길이·상태 (블러 작업이 있으면 그 상태)"""
+    p, cj = it.get("path") or "", it.get("jid")
+    o = {"at": int(it.get("at", 0)), "name": it.get("name") or os.path.basename(p), "path": p, "jid": cj, "sec": 0.0, "status": "none"}
+    cd = _jdir(cj) if cj else None
+    if cd:
+        try:
+            r = json.load(open(os.path.join(cd, "review.json"), encoding="utf-8"))
+            o["sec"] = r["n"] / r["fps"]
+        except Exception:
+            pass
+    if not o["sec"] and os.path.isfile(p):
+        try:
+            import cutedit
+            o["sec"] = cutedit._info(p)["dur"]
+        except Exception:
+            pass
+    j = state.get(cj) if cj else None
+    if j and not j.get("done"):
+        o.update(status="busy", pct=j.get("pct", 0), msg=j.get("msg", ""))
+    elif j and j.get("error"):
+        o.update(status="error", msg=str(j.get("error"))[:200])
+    elif cd:
+        o["status"] = "ready"
+    elif cj:
+        o["status"] = "error"
+        o["msg"] = "블러 작업이 끝나지 않았어요 (생성기를 껐다 켰으면 다시 끼워 넣어 주세요)"
+    return o
+
+
+@app.get("/review/<jid>/sequence")
+def review_sequence(jid):
+    """본편 + 끼워 넣은 영상 순서표 (검수 화면 위쪽 전체 보기에 같이 그림). 끼워 넣은 영상 작업이면 그 본편 기준으로"""
+    d = _jdir(jid)
+    if not d:
+        return jsonify(error="없는 작업"), 404
+    me = os.path.basename(jid)
+    try:
+        parent = json.load(open(os.path.join(d, "parent.json")))["parent"]
+        if _jdir(parent):
+            me, d = parent, _jdir(parent)
+    except Exception:
+        pass
+    r = json.load(open(os.path.join(d, "review.json"), encoding="utf-8"))
+    try:
+        cut = (json.load(open(os.path.join(d, "edits.json"), encoding="utf-8")).get("cut") or {})
+    except Exception:
+        cut = {}
+    return jsonify(main={"jid": me, "n": r["n"], "fps": r["fps"], "name": os.path.basename(r["src"])},
+                   cuts=cut.get("cuts", []), ins=[_ins_info(it) for it in cut.get("ins", [])])
+
+
+def _clip_out(cd, job):
+    """끼워 넣은 영상 작업의 결과 (검수에서 고쳤으면 그 수정본을 지금 만들어서, 아니면 처음 블러 결과)"""
+    if _has_edits(cd):
+        return _fix_one(cd, job, False, sub=True)
+    return _blurred_out(cd, json.load(open(os.path.join(cd, "review.json"), encoding="utf-8")))
+
+
 @app.post("/review/<jid>/edits")
 def review_save(jid):
     d = _jdir(jid)
@@ -3141,52 +3225,73 @@ def run_fix(fid, d, burn=False):
         job["msg"] = "수정본 만드는 중"
         os.environ["MOSAIC_FULL"] = "1" if night["on"] else "0"
         try:
-            import cover2
-            r = json.load(open(os.path.join(d, "review.json"), encoding="utf-8"))
-            for k, v in r.get("params", {}).items():
-                setattr(cover2, k, v)
-            n, fps = r["n"], r["fps"]
-            _set_hw(r["src"], job)
-            blur = os.path.exists(os.path.join(d, "blur_plan.json"))
-            ep = os.path.join(d, "edits.json")
-            edits = json.load(open(ep)) if os.path.exists(ep) else {}
-            if blur:
-                ells = json.load(open(os.path.join(d, "blur_plan.json")))
-                segtab = {int(k): v for k, v in json.load(open(os.path.join(d, "segments.json"))).items()}
-                ells = cover2.apply_edits(ells, segtab, edits, n)
-                polys = json.load(open(os.path.join(d, "polys.json")))
-            else:                                          # 자막만 작업: 블러 없이 원본에 자막만
-                ells, polys = [[] for _ in range(n)], [[] for _ in range(n)]
-            subs_ = None
-            if burn:
-                import subrender
-                cues = subrender.cues_of(os.path.join(d, "subs.json"))
-                if not cues:
-                    raise RuntimeError("입힐 한국어 자막이 없어요")
-                subs_ = {"cues": cues, "style": subrender.load_style()}
-            out = os.path.join(d, os.path.splitext(os.path.basename(r["src"]))[0] + ("_fix" if blur else "") + ("_sub" if burn else "")
-                               + os.path.splitext(r["src"])[1])
             t0 = time.time()
             times = {}
-            import cutedit
-            cut = edits.get("cut") or {}
-            edit_on = cutedit.has_cut(cut, n)
-            res, KP = paint_save(r["src"], ells, polys, out, job, n, r["W"], r["H"], fps, r.get("params", {}), 0, 90 if edit_on else 99,
-                                 times=times, subs=subs_)
-            frames = sum(x[1] for x in res)
-            op = times.get("out_path", out)
-            if edit_on:                                    # 컷 편집: 블러·자막을 다 입힌 뒤 마지막에 빼고 끼워 넣음 (자막도 같이 잘리고 밀림)
-                t1 = time.time()
-                info_, fmt_, enc_, _, genc_, D_, ofr_ = _save_enc(r["src"])
-                cutedit.apply(op, cut, n, D_, ofr_, enc_, fmt_, r["W"], r["H"], info_, job, _run_prog, hw=bool(genc_) and _hw_for(r["src"]))
-                times["cut_edit"] = round(time.time() - t1, 1)
-            _note_cut(d, op, edit_on)
-            job.update(pct=100, msg="완료", done=True, out=times.get("out_path", out),
+            frames, fps, op = _fix_one(d, job, burn, times=times)
+            job.update(pct=100, msg="완료", done=True, out=op,
                        report={"frames": frames, "fps": fps, "sec": round(time.time() - t0, 1), "fix": True,
-                               "out_fmt": times.get("out_fmt", ""), "out_name": os.path.basename(times.get("out_path", out)), "times": times})
+                               "out_fmt": times.get("out_fmt", ""), "out_name": os.path.basename(op), "times": times})
         except Exception as e:
             traceback.print_exc()
             job.update(error=str(e)[:300], done=True, msg="오류")
+
+
+def _fix_one(d, job, burn=False, times=None, sub=False):
+    """한 작업의 수정본을 만듦 (run_lock 안에서). sub=True면 본편에 끼워 넣을 영상 → 결과 경로만 돌려줌"""
+    import cover2
+    times = {} if times is None else times
+    r = json.load(open(os.path.join(d, "review.json"), encoding="utf-8"))
+    for k, v in r.get("params", {}).items():
+        setattr(cover2, k, v)
+    n, fps = r["n"], r["fps"]
+    _set_hw(r["src"], job)
+    blur = os.path.exists(os.path.join(d, "blur_plan.json"))
+    ep = os.path.join(d, "edits.json")
+    edits = json.load(open(ep)) if os.path.exists(ep) else {}
+    if blur:
+        ells = json.load(open(os.path.join(d, "blur_plan.json")))
+        segtab = {int(k): v for k, v in json.load(open(os.path.join(d, "segments.json"))).items()}
+        ells = cover2.apply_edits(ells, segtab, edits, n)
+        polys = json.load(open(os.path.join(d, "polys.json")))
+    else:                                          # 자막만 작업: 블러 없이 원본에 자막만
+        ells, polys = [[] for _ in range(n)], [[] for _ in range(n)]
+    subs_ = None
+    if burn:
+        import subrender
+        cues = subrender.cues_of(os.path.join(d, "subs.json"))
+        if not cues:
+            raise RuntimeError("입힐 한국어 자막이 없어요")
+        subs_ = {"cues": cues, "style": subrender.load_style()}
+    out = os.path.join(d, os.path.splitext(os.path.basename(r["src"]))[0] + ("_fix" if blur else "") + ("_sub" if burn else "")
+                       + os.path.splitext(r["src"])[1])
+    import cutedit
+    cut = dict(edits.get("cut") or {})
+    if not sub and cut.get("ins"):                 # 끼워 넣을 영상에 블러 작업이 있으면 그 결과(블러 들어간 것)를 끼워 넣음
+        ins = []
+        for it in cut["ins"]:
+            it = dict(it)
+            cd = _jdir(it["jid"]) if it.get("jid") else None
+            if cd:
+                job["msg"] = "끼워 넣을 영상 블러 반영 중: " + (it.get("name") or "")
+                p_ = _clip_out(cd, job)
+                if p_ and os.path.isfile(p_):
+                    it["path"] = p_
+            ins.append(it)
+        cut["ins"] = ins
+    edit_on = cutedit.has_cut(cut, n)
+    res, KP = paint_save(r["src"], ells, polys, out, job, n, r["W"], r["H"], fps, r.get("params", {}), 0, 90 if edit_on else 99,
+                         times=times, subs=subs_)
+    frames = sum(x[1] for x in res)
+    op = times.get("out_path", out)
+    if edit_on:                                    # 컷 편집: 블러·자막을 다 입힌 뒤 마지막에 빼고 끼워 넣음 (자막도 같이 잘리고 밀림)
+        t1 = time.time()
+        info_, fmt_, enc_, _, genc_, D_, ofr_ = _save_enc(r["src"])
+        cutedit.apply(op, cut, n, D_, ofr_, enc_, fmt_, r["W"], r["H"], info_, job, _run_prog, hw=bool(genc_) and _hw_for(r["src"]))
+        times["cut_edit"] = round(time.time() - t1, 1)
+    _note_cut(d, op, edit_on)
+    if sub:
+        return op
+    return frames, fps, op
 
 
 @app.post("/review/<jid>/render")
