@@ -65,6 +65,8 @@
   .cutl .it.cut button.go{border-color:#ef4444;color:#fca5a5}
   .cutl .it.ins button.go{border-color:#22c55e;color:#86efac}
   .cutl .it button.x{padding:4px 8px}
+  .cutl .it .st{font-size:12px;color:var(--sub);margin-left:4px}
+  .cutl .it button.ed{padding:4px 8px;border-color:#22c55e;color:#86efac}
   #insBox{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;margin-top:6px}
   #insBox select,#insBox input[type=text]{width:100%;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:5px 6px;font:inherit;font-size:14px}
   #cutTag{position:absolute;left:50%;top:10px;transform:translateX(-50%);background:rgba(220,38,38,.88);color:#fff;font:700 15px/1 inherit;padding:7px 12px;border-radius:8px;display:none;pointer-events:none;line-height:1.2}
@@ -73,6 +75,7 @@
 <body>
 <header>
   <h1>블러 검수·수정</h1>
+  <a id="backMain" href="#" style="display:none;color:#86efac;text-decoration:none;border:1px solid #22c55e;border-radius:8px;padding:4px 10px">← 본편으로</a>
   <span class="name" id="name"></span>
   <button id="bDraw" title="화면에 끌어서 새 블러를 그려요 (N)">＋ 새 블러 그리기</button>
   <button id="bOutline" class="on" title="모든 블러의 테두리를 보여요 (O)">테두리 보기</button>
@@ -140,6 +143,7 @@
     </div>
     <hr>
     <div class="muted" id="sumEd"></div>
+    <div id="cutSec">
     <h2 style="margin-top:12px">컷 편집 <span class="muted">(수정본에 반영)</span></h2>
     <div class="row"><button id="bCut" title="누른 곳부터 한 번 더 누른 곳까지 결과 영상에서 빼요 (X)">✂ 여기서부터 빼기 (X)</button></div>
     <div class="row"><button id="bIns" title="오프닝·클로징·중간 영상이나 다른 작업 결과물을 끼워 넣어요">＋ 영상 끼워 넣기</button></div>
@@ -150,6 +154,7 @@
       <div class="row"><span class="muted">넣을 곳</span><button id="insCur" class="main">지금 위치 앞</button><button id="insHead">맨 앞</button><button id="insTail">맨 뒤</button><button id="insClose">닫기</button></div>
     </div>
     <div id="cutList" class="cutl"></div>
+    </div>
     <hr>
     <h2 style="margin-top:12px">표시한 곳 <span class="muted">(M 표시 · J 다음 · H 이전)</span></h2>
     <div id="marks" class="marks"></div>
@@ -524,11 +529,24 @@ function drawTL() {
   // 전체 보기
   wctx.setTransform(dpr, 0, 0, dpr, 0, 0); wctx.clearRect(0, 0, w, OVH);
   wctx.fillStyle = "#1c1917"; wctx.fillRect(0, 0, w, OVH);
-  const fx = f => f / M.n * w;
+  LAY = seqLayout();
+  const fx = f => selfX(f, w);
   for (const [id, a, b] of allBars()) {
     wctx.fillStyle = isSel(id) ? "#38bdf8" : String(id).startsWith("a") ? "#a3e635" : (Object.keys(segEd(id) || {}).length ? "#d97706" : "#78716c");
     wctx.fillRect(fx(a), 8, Math.max(1, fx(b + 1) - fx(a)), OVH - 16);
   }
+  for (const p of LAY.parts) {                     // 다른 영상 구간 (본편 / 끼워 넣은 영상) — 누르면 그 화면으로
+    if (isSelf(p)) continue;
+    const x0 = p.s0 / LAY.T * w, x1 = p.s1 / LAY.T * w;
+    if (p.kind === "m") { wctx.fillStyle = "#3f3a36"; wctx.fillRect(x0, 6, Math.max(1, x1 - x0), OVH - 12); continue; }
+    const st = p.it.status;
+    wctx.fillStyle = st === "error" ? "#7f1d1d" : st === "ready" ? "#166534" : "#14532d"; wctx.fillRect(x0, 1, Math.max(2, x1 - x0), OVH - 2);
+    wctx.strokeStyle = "#22c55e"; wctx.lineWidth = 1; wctx.strokeRect(x0 + .5, 1.5, Math.max(1, x1 - x0 - 1), OVH - 3);
+    const lab = (st === "busy" ? `블러 만드는 중 ${p.it.pct || 0}% · ` : st === "error" ? "블러 실패 · " : !p.it.jid ? "" : "▶ ") + p.it.name;
+    wctx.save(); wctx.beginPath(); wctx.rect(x0, 0, Math.max(0, x1 - x0), OVH); wctx.clip();
+    wctx.fillStyle = "#dcfce7"; wctx.font = "bold 11px sans-serif"; wctx.fillText(lab, x0 + 4, OVH / 2 + 4); wctx.restore();
+  }
+  if (PARENT && LAY.T) { const p = LAY.parts.find(isSelf); wctx.strokeStyle = "#22c55e"; wctx.lineWidth = 2; wctx.strokeRect(p.s0 / LAY.T * w + 1, 1, (p.s1 - p.s0) / LAY.T * w - 2, OVH - 2); }
   const bx0 = fx(tlStart), bx1 = fx(tlStart + tlSpan);
   wctx.fillStyle = "rgba(245,158,11,.14)"; wctx.fillRect(bx0, 1, Math.max(2, bx1 - bx0), OVH - 2);
   wctx.strokeStyle = "#f59e0b"; wctx.lineWidth = 2; wctx.strokeRect(bx0, 1, Math.max(2, bx1 - bx0), OVH - 2);
@@ -536,7 +554,6 @@ function drawTL() {
   wctx.fillStyle = "#ef4444"; (ED.marks || []).forEach(m => wctx.fillRect(fx(m) - 1.5, 0, 3, OVH));   // 표시한 곳
   const CC = CUT();
   CC.cuts.forEach(([a, b]) => { wctx.fillStyle = "rgba(220,38,38,.55)"; wctx.fillRect(fx(a), 0, Math.max(2, fx(b + 1) - fx(a)), OVH); });   // 빼는 구간
-  CC.ins.forEach(it => { const x = fx(Math.min(M.n, it.at)); wctx.fillStyle = "#22c55e"; wctx.fillRect(x - 2, 0, 4, OVH); });   // 끼워 넣는 곳
   if (cutA != null) { wctx.fillStyle = "#f87171"; wctx.fillRect(fx(cutA) - 1, 0, 2, OVH); }
   wctx.fillStyle = "#fafaf9"; wctx.fillRect(fx(cur) - 1, 0, 2, OVH);
   // 자세히 보기
@@ -577,7 +594,8 @@ function drawTL() {
     tctx.stroke(); tctx.fillStyle = "#fecaca"; tctx.font = "bold 11px sans-serif"; tctx.fillText("✂ 빠짐", Math.max(x0, 0) + 4, h - 4); });
   CC.ins.forEach(it => { const x = tx(Math.min(M.n, it.at)); if (x < -60 || x > w) return;
     tctx.fillStyle = "#22c55e"; tctx.fillRect(x - 1.5, 0, 3, h); tctx.beginPath(); tctx.moveTo(x - 7, 0); tctx.lineTo(x + 7, 0); tctx.lineTo(x, 10); tctx.fill();
-    tctx.font = "bold 11px sans-serif"; tctx.fillText("＋ " + it.name, x + 5, h - 4); });
+    const inf = insInfo(it) || {}; tctx.font = "bold 11px sans-serif";
+    tctx.fillText("＋ " + it.name + (inf.sec ? ` (${inf.sec.toFixed(1)}초)` : "") + (inf.status === "busy" ? ` · 블러 만드는 중 ${inf.pct || 0}%` : ""), x + 5, h - 4); });
   if (cutA != null) { const x = tx(cutA); tctx.strokeStyle = "#f87171"; tctx.lineWidth = 2; tctx.setLineDash([5, 4]); tctx.beginPath(); tctx.moveTo(x, 0); tctx.lineTo(x, h); tctx.stroke(); tctx.setLineDash([]); }
   tctx.fillStyle = "#fafaf9"; tctx.fillRect(tx(cur) - 1, 0, 2, h);
   if (drag && drag.type === "tlBox" && drag.moved) {                   // 상자 선택
@@ -631,6 +649,11 @@ function onVF(now, meta) {
     if (c && c !== playCut && c[1] + 1 < M.n) { V.currentTime = (c[1] + 1 + 0.5) / M.fps; V.requestVideoFrameCallback(onVF); return; }   // 빼는 구간은 건너뜀
     if (!c) playCut = null;
   }
+  if (!V.paused && !PARENT) {                       // 본편 재생 중 끼워 넣은 자리를 지나면 그 영상으로 이어서 재생
+    const now = Math.min(M.n - 1, Math.round(meta.mediaTime * M.fps));
+    const it = seqIns().find(x => insReady(x) && x.at > cur && x.at <= now && x.at < M.n);
+    if (it) { goIns(it, true); return; }
+  }
   if (!V.paused) { cur = Math.min(M.n - 1, Math.round(meta.mediaTime * M.fps)); cutTag();
     if (cur > tlStart + tlSpan * 0.9) tlStart = cur - tlSpan * 0.1;
     $("tc").textContent = fmt(cur); $("fn").textContent = cur;
@@ -639,7 +662,12 @@ function onVF(now, meta) {
   draw();
   V.requestVideoFrameCallback(onVF);
 }
-function togglePlay() { if (V.paused) { playCut = cutAt(cur); V.play(); } else { V.pause(); setFrame(cur); } }
+function togglePlay() {
+  if (V.paused && !PARENT && cur === 0 && !QS.has("f")) {   // 맨 앞에 끼워 넣은 영상이 있으면 그것부터
+    const it = seqIns().find(x => x.at <= 0 && insReady(x)); if (it) return goIns(it, true);
+  }
+  if (V.paused) { playCut = cutAt(cur); V.play(); } else { V.pause(); setFrame(cur); }
+}
 V.addEventListener("play", () => $("bPlay").textContent = "⏸ 멈춤");
 V.addEventListener("pause", () => $("bPlay").textContent = "▶ 재생");
 V.addEventListener("seeked", draw);
@@ -709,6 +737,102 @@ function showMarks() {
 let cutA = null;                    // 빼기 시작을 찍어 둔 프레임 (끝을 기다리는 중)
 function CUT() { ED.cut = ED.cut || { cuts: [], ins: [] }; ED.cut.cuts = ED.cut.cuts || []; ED.cut.ins = ED.cut.ins || []; return ED.cut; }
 function cutAt(f) { return CUT().cuts.find(([a, b]) => a <= f && f <= b) || null; }
+
+// ---------- 끼워 넣은 영상: 본편과 한 줄로 보기 · 이어서 재생 · 그 영상에도 블러 넣고 고치기 ----------
+// 끼워 넣은 영상은 각자 블러 작업이 따로 있고, 그 작업의 검수 화면(이 화면, 주소에 ?parent=본편)에서 고침.
+// 위쪽 전체 보기에는 본편과 끼워 넣은 영상이 실제 길이대로 한 줄에 보이고, 누르거나 재생하다 닿으면 그 영상 화면으로 넘어감.
+const QS = new URLSearchParams(location.search);
+const PARENT = QS.get("parent");            // 끼워 넣은 영상 화면이면 본편 작업 번호
+const MAINJ = () => PARENT || JID;
+let SEQ = null, seqT = null, LAY = null;
+const esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function insInfo(it) {                      // 서버가 알려 준 끼워 넣은 영상의 길이·상태
+  const L = (SEQ && SEQ.ins) || [];
+  return (it.jid && L.find(x => x.jid === it.jid)) || L.find(x => !x.jid && x.path === it.path) || null;
+}
+function seqIns() {                         // 끼워 넣은 영상들 (위치 순서대로). k = 고친 내용(ins 목록)에서의 번호
+  const src = PARENT ? ((SEQ && SEQ.ins) || []) : CUT().ins.map(it => ({ ...(insInfo(it) || {}), ...it }));
+  return src.map((x, k) => ({ ...x, k, sec: +x.sec || 0 })).sort((a, b) => a.at - b.at || a.k - b.k);
+}
+function seqLayout() {                      // 본편 구간과 끼워 넣은 영상을 시간(초) 순서로 한 줄에
+  const mn = PARENT ? (SEQ ? SEQ.main.n : 0) : M.n, mf = PARENT ? (SEQ ? SEQ.main.fps : M.fps) : M.fps;
+  const parts = []; let s = 0, pos = 0;
+  for (const it of seqIns()) {
+    const at = Math.max(0, Math.min(mn, it.at));
+    if (at > pos) { parts.push({ kind: "m", a: pos, b: at, s0: s, s1: s + (at - pos) / mf }); s += (at - pos) / mf; pos = at; }
+    const d = PARENT && it.jid === JID ? M.n / M.fps : Math.max(it.sec, 0.5);
+    parts.push({ kind: "i", it, s0: s, s1: s + d }); s += d;
+  }
+  if (mn > pos) { parts.push({ kind: "m", a: pos, b: mn, s0: s, s1: s + (mn - pos) / mf }); s += (mn - pos) / mf; }
+  if (PARENT && !parts.some(p => p.kind === "i" && p.it.jid === JID)) return { parts: [], T: 0, mf, mn };   // 순서표를 아직 못 받음
+  return { parts, T: s, mf, mn };
+}
+function isSelf(p) { return PARENT ? (p.kind === "i" && p.it.jid === JID) : p.kind === "m"; }
+function lay() { return LAY || (LAY = seqLayout()); }
+function selfX(f, w) {                      // 이 화면 영상의 f 프레임 → 전체 보기 가로 위치
+  const L = lay();
+  if (!L.T) return f / M.n * w;
+  if (PARENT) { const p = L.parts.find(isSelf); return (p.s0 + f / M.fps) / L.T * w; }
+  const ms = L.parts.filter(q => q.kind === "m");
+  const p = ms.find(q => f >= q.a && f < q.b) || ms.find(q => q.a >= f) || ms[ms.length - 1];
+  if (!p) return w;
+  return (p.s0 + (Math.max(p.a, Math.min(f, p.b)) - p.a) / L.mf) / L.T * w;
+}
+function seqAt(x, w) {                      // 전체 보기의 가로 위치 → 그 자리의 구간과 초
+  const L = lay(), s = Math.max(0, Math.min(L.T, x / w * L.T));
+  return { L, s, p: L.parts.find(q => s >= q.s0 && s < q.s1) || L.parts[L.parts.length - 1] };
+}
+function mainUrl(f, play) { return `/review/${MAINJ()}?f=${Math.max(0, Math.round(f))}` + (play ? "&play=1" : ""); }
+function flushSave() {                      // 다른 화면으로 넘어가기 전에 고친 내용을 바로 저장
+  clearTimeout(saveT); saveT = null;
+  return fetch(`/review/${JID}/edits`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(ED) }).catch(() => {});
+}
+function goUrl(u) { V.pause(); flushSave().then(() => { location.href = u; }); }
+function insReady(x) { return !!(x && x.jid && x.status === "ready"); }
+function goIns(it, play) {                  // 끼워 넣은 영상 화면으로 (그 영상을 보고 블러를 넣거나 고침)
+  if (!it) return;
+  if (!it.jid) return makeInsJob(it);
+  const inf = PARENT ? it : { ...it, ...(insInfo(it) || {}) };
+  if (inf.status === "busy") return msg(`'${it.name}' 자동 블러를 만드는 중이에요 (${inf.pct || 0}%) — 끝나면 눌러서 보고 고칠 수 있어요`);
+  if (inf.status === "error") return msg(`'${it.name}' 자동 블러를 만들지 못했어요: ${inf.msg || ""}`, "bad");
+  if (inf.status !== "ready") return msg("끼워 넣은 영상 상태를 확인하는 중이에요 — 잠시 뒤 다시 눌러 주세요");
+  goUrl(`/review/${it.jid}?parent=${MAINJ()}` + (play ? "&play=1" : ""));
+}
+function makeInsJob(it) {                   // 예전에 끼워 넣어 블러 작업이 없는 영상 → 지금 만듦
+  if (PARENT) return;
+  fetch(`/review/${JID}/ins-job`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: it.path }) })
+    .then(r => r.json()).then(r => {
+      if (r.error) throw r.error;
+      const t = CUT().ins.find(x => x === it || (x.path === it.path && x.at === it.at && !x.jid)); if (t) t.jid = r.jid;
+      changed(); msg(`'${it.name}' 자동 블러를 만들기 시작했어요 — 끝나면 눌러서 보고 고칠 수 있어요`, "ok"); setTimeout(loadSeq, 700);
+    }).catch(e => msg("자동 블러를 시작하지 못했어요: " + e, "bad"));
+}
+function loadSeq() {
+  clearTimeout(seqT);
+  return fetch(`/review/${MAINJ()}/sequence`).then(r => r.json()).then(d => {
+    if (d.error) return;
+    SEQ = d; LAY = null;
+    if (PARENT) {
+      const me = (d.ins || []).find(x => x.jid === JID);
+      $("backMain").href = mainUrl(me ? me.at : 0);
+      $("name").textContent = `끼워 넣은 영상 · ${M ? M.name : ""} → 본편 '${d.main.name}'의 ${me ? (me.at <= 0 ? "맨 앞" : me.at >= d.main.n ? "맨 뒤" : "중간") : ""}`;
+    }
+    if (M) { drawTL(); showCuts(); }
+    if ((d.ins || []).some(x => x.status === "busy")) seqT = setTimeout(loadSeq, 3000);
+  }).catch(() => { seqT = setTimeout(loadSeq, 5000); });
+}
+V.addEventListener("ended", () => {          // 다 보면 다음 순서로 (끼워 넣은 영상 → 본편, 본편 끝 → 맨 뒤 영상)
+  if (!M) return;
+  const L = seqIns();
+  if (PARENT) {
+    const i = L.findIndex(x => x.jid === JID); if (i < 0) return;
+    const nx = L[i + 1];
+    if (nx && nx.at === L[i].at && insReady(nx)) return goIns(nx, true);
+    if (SEQ && L[i].at < SEQ.main.n) goUrl(mainUrl(L[i].at, true));
+    return;
+  }
+  const it = L.find(x => x.at >= M.n && insReady(x)); if (it) goIns(it, true);
+});
 function secTxt(fr) { const s = fr / M.fps; return s >= 60 ? `${Math.floor(s / 60)}분 ${Math.round(s % 60)}초` : `${s.toFixed(1)}초`; }
 function cutKey() {
   if (cutA == null) { cutA = cur; msg(`빼기 시작 ${fmt(cur)} — 뺄 구간 끝에서 X를 한 번 더 (Esc 취소)`, "ok"); drawTL(); showCuts(); return; }
@@ -723,13 +847,17 @@ function showCuts() {
   const el = $("cutList"); if (!el || !M) return;
   const c = CUT(), items = [];
   c.cuts.forEach(([a, b], i) => items.push({ t: a, h: `<div class="it cut"><button class="go" data-f="${a}">✂ ${fmt(a)} ~ ${fmt(b)} 빼기 · ${secTxt(b - a + 1)}</button><button class="x" data-cut="${i}" title="이 빼기 취소">✕</button></div>` }));
-  c.ins.forEach((it, i) => items.push({ t: it.at, h: `<div class="it ins"><button class="go" data-f="${Math.min(M.n - 1, it.at)}">＋ ${insWhere(it.at)} · ${it.name}</button><button class="x" data-ins="${i}" title="이 영상 빼기">✕</button></div>` }));
+  c.ins.forEach((it, i) => { const inf = insInfo(it) || {};
+    const st = !it.jid ? "자동 블러 없음" : inf.status === "busy" ? `블러 만드는 중 ${inf.pct || 0}%` : inf.status === "error" ? "블러 실패" : inf.sec ? inf.sec.toFixed(1) + "초" : "";
+    items.push({ t: it.at, h: `<div class="it ins"><button class="go" data-f="${Math.min(M.n - 1, it.at)}">＋ ${insWhere(it.at)} · ${esc(it.name)}<span class="st">${st}</span></button>`
+      + `<button class="ed" data-insed="${i}" title="이 영상을 보고 블러를 넣거나 고쳐요">${it.jid ? "보기·편집" : "블러 만들기"}</button><button class="x" data-ins="${i}" title="이 영상 빼기">✕</button></div>` }); });
   items.sort((p, q) => p.t - q.t);
   el.innerHTML = (cutA != null ? `<div class="muted">빼기 시작 ${fmt(cutA)} — 끝에서 X</div>` : "") + (items.length ? items.map(x => x.h).join("")
     : '<span class="muted">뺄 곳 시작에서 <b>X</b>, 끝에서 <b>X</b>. 오프닝·클로징은 <b>＋ 영상 끼워 넣기</b></span>');
   el.querySelectorAll("button.go").forEach(b => b.onclick = () => { V.pause(); setFrame(+b.dataset.f); });
   el.querySelectorAll("button[data-cut]").forEach(b => b.onclick = () => { snapshot(); CUT().cuts.splice(+b.dataset.cut, 1); changed(); });
-  el.querySelectorAll("button[data-ins]").forEach(b => b.onclick = () => { snapshot(); CUT().ins.splice(+b.dataset.ins, 1); changed(); });
+  el.querySelectorAll("button[data-ins]").forEach(b => b.onclick = () => { snapshot(); CUT().ins.splice(+b.dataset.ins, 1); changed(); setTimeout(loadSeq, 700); });
+  el.querySelectorAll("button[data-insed]").forEach(b => b.onclick = () => goIns(CUT().ins[+b.dataset.insed], false));
 }
 let CLIPS = [];
 function loadClips(pick) {
@@ -774,9 +902,13 @@ function insPick() {               // 고른 영상 → {name, path}
   return Promise.resolve(CLIPS[+v]);
 }
 function insAt(at) {
-  insPick().then(x => {
-    snapshot(); CUT().ins.push({ at, path: x.path, name: x.name }); changed();
-    msg(`${insWhere(at)}에 '${x.name}'을 끼워 넣기로 했어요 — 수정본 만들 때 반영`, "ok");
+  insPick().then(x => (x.kind === "job" && x.jid ? Promise.resolve({ ...x }) :     // 완성된 작업 결과물 → 그 작업을 그대로 이어 씀
+      fetch(`/review/${JID}/ins-job`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: x.path }) })
+        .then(r => r.json()).then(r => ({ ...x, jid: r.jid || null, err: r.error })))).then(x => {
+    snapshot(); CUT().ins.push({ at, path: x.path, name: x.name, jid: x.jid || null }); changed();
+    setTimeout(() => msg(`${insWhere(at)}에 '${x.name}'을 끼워 넣었어요 — ` + (x.jid ? "위쪽 전체 보기에 초록 칸으로 들어갔어요. 자동 블러가 끝나면 눌러서 보고 블러를 넣거나 고칠 수 있어요"
+      : "자동 블러는 못 만들었어요: " + (x.err || "")), x.jid ? "ok" : "bad"), 600);
+    setTimeout(loadSeq, 700);
   }).catch(e => msg(String(e), "bad"));
 }
 $("insCur").onclick = () => insAt(cur);
@@ -1034,11 +1166,21 @@ TL.addEventListener("wheel", ev => {                 // 그냥 휠 = 화면 위�
   if (ev.shiftKey) { ev.preventDefault(); tlStart += (ev.deltaX || ev.deltaY) / 400 * tlSpan; drawTL(); }
 }, { passive: false });
 // 위쪽 전체 보기: 클릭 = 그 위치로, 주황 상자 끌기 = 보는 범위 이동, 상자 양 끝 끌기 = 범위 넓히기/좁히기
-function ovwF(ev) { const r = OVW.getBoundingClientRect(); return (ev.clientX - r.left) / r.width * M.n; }
-function ovwEdge(ev) { const r = OVW.getBoundingClientRect(), x = ev.clientX - r.left, x0 = tlStart / M.n * r.width, x1 = (tlStart + tlSpan) / M.n * r.width;
+function ovwF(ev) {                // 전체 보기 위치 → 이 화면 영상의 프레임 (다른 영상 구간 위면 가장 가까운 끝)
+  const r = OVW.getBoundingClientRect(), { L, s, p } = seqAt(ev.clientX - r.left, r.width);
+  if (!L.T || !p) return (ev.clientX - r.left) / r.width * M.n;
+  if (PARENT) { const q = L.parts.find(isSelf); return Math.max(0, Math.min(M.n, (s - q.s0) * M.fps)); }
+  return p.kind === "m" ? p.a + (s - p.s0) * L.mf : Math.min(M.n, p.it.at);
+}
+function ovwEdge(ev) { const r = OVW.getBoundingClientRect(), x = ev.clientX - r.left, x0 = selfX(tlStart, r.width), x1 = selfX(tlStart + tlSpan, r.width);
   if (Math.abs(x - x0) < 6) return "L"; if (Math.abs(x - x1) < 6) return "R"; if (x > x0 && x < x1) return "in"; return null; }
 OVW.addEventListener("pointerdown", ev => {
   if (!M) return;
+  const rr = OVW.getBoundingClientRect(), hit = seqAt(ev.clientX - rr.left, rr.width);
+  if (hit.p && !isSelf(hit.p)) {                    // 다른 영상 구간을 누름 → 그 화면으로
+    if (hit.p.kind === "i") return goIns(hit.p.it, false);
+    return goUrl(mainUrl(hit.p.a + (hit.s - hit.p.s0) * hit.L.mf));
+  }
   OVW.setPointerCapture(ev.pointerId);
   const f = ovwF(ev), where = ovwEdge(ev);
   if (where === "L" || where === "R") { drag = { type: "ovw" + where, moved: false }; return; }
@@ -1396,7 +1538,8 @@ $("bWf").onclick = () => { clearTimeout(saveT); saveWorkfile(JID, JSON.stringify
 // ---------- 수정본 만들기 ----------
 $("bRender").onclick = () => {
   $("bRender").disabled = true; msg("수정본 만드는 중…");
-  fetch(`/review/${JID}/render`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(ED) })
+  (PARENT ? flushSave().then(() => fetch(`/review/${PARENT}/render`, { method: "POST" }))     // 끼워 넣은 영상 화면: 본편 수정본 (이 영상 고친 것도 들어감)
+    : fetch(`/review/${JID}/render`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(ED) }))
     .then(r => r.json()).then(r => { if (r.error) throw r.error; poll(r.job); })
     .catch(e => { msg("실패: " + e, "bad"); $("bRender").disabled = false; });
 };
@@ -1417,6 +1560,12 @@ fetch(`/review/${JID}/data`).then(r => r.json()).then(d => {
   ED.segs = ED.segs || {}; ED.added = ED.added || []; CUT();
   for (const fr of PLAN) for (const e of fr) if (e[3] != null && e[2] >= 1) REAL.add(e[3]);
   $("name").textContent = M.name; $("fnN").textContent = M.n - 1;
+  if (PARENT) {                                    // 끼워 넣은 영상 화면: 컷 편집·자막·작업 파일은 본편 화면에서
+    $("cutSec").style.display = "none"; $("toSubs").style.display = "none"; $("bWf").style.display = "none";
+    $("backMain").style.display = ""; $("bRender").textContent = "본편 수정본 만들기";
+    $("backMain").onclick = ev => { ev.preventDefault(); goUrl($("backMain").href); };
+  }
+  loadSeq();
   tlSpan = Math.min(M.n, Math.round(M.fps * 20));
   setMute(false);
   let started = false;
@@ -1424,7 +1573,8 @@ fetch(`/review/${JID}/data`).then(r => r.json()).then(d => {
     const t = V.currentTime, wasPaused = V.paused;
     V.src = `/review/${JID}/video` + (bust ? "?av=" + Date.now() : "");
     V.addEventListener("loadeddata", () => {
-      if (!started) { started = true; msg(""); fit(); setFrame(0); }
+      if (!started) { started = true; msg(""); fit(); setFrame(QS.has("f") ? Math.min(M.n - 1, +QS.get("f") || 0) : 0);
+        if (QS.get("play") === "1") { playCut = cutAt(cur); V.play().catch(() => { setMute(true); V.play().catch(() => {}); msg("브라우저가 소리 있는 자동 재생을 막아서 소리를 끄고 재생했어요 — 🔊 버튼으로 켜요"); }); } }
       else { V.currentTime = t; if (!wasPaused) V.play(); msg("이제 소리가 나와요", "ok"); }
     }, { once: true });
   };
