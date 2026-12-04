@@ -3165,9 +3165,11 @@ def _ins_info(it):
         except Exception:
             pass
     if not o["sec"] and os.path.isfile(p):
-        try:
+        try:                                       # 블러 작업이 아직 없으면 원본 파일 정보 (검수 화면에서 원본 그대로 미리보기)
             import cutedit
             o["sec"] = cutedit._info(p)["dur"]
+            mi = media.probe(p)
+            o.update(fps=mi["fps"], W=mi["W"], H=mi["H"], n=max(1, int(round(o["sec"] * mi["fps"]))))
         except Exception:
             pass
     j = state.get(cj) if cj else None
@@ -3203,6 +3205,22 @@ def review_sequence(jid):
         cut = {}
     return jsonify(main={"jid": me, "n": r["n"], "fps": r["fps"], "name": os.path.basename(r["src"])},
                    cuts=cut.get("cuts", []), ins=[_ins_info(it) for it in cut.get("ins", [])])
+
+
+@app.get("/review/<jid>/insfile/<int:k>")
+def review_insfile(jid, k):
+    """끼워 넣은 영상 원본 (블러 작업이 아직 없을 때 검수 화면 미리보기용)"""
+    d = _jdir(jid)
+    if not d:
+        return "없음", 404
+    try:
+        it = json.load(open(os.path.join(d, "edits.json"), encoding="utf-8"))["cut"]["ins"][k]
+    except Exception:
+        return "없음", 404
+    p = it.get("path") or ""
+    if not os.path.isfile(p):
+        return "없음", 404
+    return send_file(p, conditional=True)
 
 
 def _clip_out(cd, job):
