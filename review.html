@@ -171,6 +171,8 @@
       </div>
       <div class="kg"><div class="kt">컷 편집</div>
         <div class="kr"><span class="kk"><kbd>X</kbd></span><span>빼기 시작 → 한 번 더 X = 끝 (그 사이를 결과에서 뺌)</span></div>
+        <div class="kr"><span class="kk">빨간 끝 끌기</span><span>빼는 구간 길이 조절 (놓으면 이어진 모습 미리보기)</span></div>
+        <div class="kr"><span class="kk">초록 영상 끌기</span><span>끼워 넣은 영상 자리 옮기기 (누르기만 하면 그 영상으로)</span></div>
         <div class="kr"><span class="kk"><kbd>재생</kbd></span><span>빼는 구간은 건너뛰며 재생</span></div>
       </div>
       <div class="kg"><div class="kt">블러 고르기</div>
@@ -553,9 +555,11 @@ function drawTL() {
   wctx.fillStyle = "#ef4444"; (ED.marks || []).forEach(m => wctx.fillRect(fx(m) - 1.5, 0, 3, OVH));   // 표시한 곳
   const CC = CUT();
   const fxM = f => fxG(toG(f, MAIN));
-  CC.cuts.forEach(([a, b]) => { wctx.fillStyle = "rgba(220,38,38,.55)"; wctx.fillRect(fxM(a), 0, Math.max(2, fxM(b + 1) - fxM(a)), OVH); });   // 빼는 구간 (본편)
+  cutRangesG().forEach(([g0, g1]) => { wctx.fillStyle = "rgba(220,38,38,.55)"; wctx.fillRect(fxG(g0), 0, Math.max(2, fxG(g1) - fxG(g0)), OVH); });   // 빼는 구간 (본편·끼워 넣은 영상)
   if (cutA != null) { wctx.fillStyle = "#f87171"; wctx.fillRect(fx(cutA) - 1, 0, 2, OVH); }
   wctx.fillStyle = "#fafaf9"; wctx.fillRect(fx(cur) - 1, 0, 2, OVH);
+  const insGhostG = () => drag.at >= MM().n ? GN : toG(drag.at, MAIN);
+  if (drag && (drag.type === "tlIns" || drag.type === "ovwIns") && drag.moved && drag.at != null) { const x = fxG(insGhostG()); wctx.fillStyle = "#4ade80"; wctx.fillRect(x - 2, 0, 4, OVH); }
   // 자세히 보기
   tctx.setTransform(dpr, 0, 0, dpr, 0, 0); tctx.clearRect(0, 0, w, h);
   const txG = g => (g - tlStart) / tlSpan * w, tx = f => txG(toG(f)), txM = f => txG(toG(f, MAIN));
@@ -597,13 +601,20 @@ function drawTL() {
   }
   (ED.marks || []).forEach(m => { const x = tx(m); tctx.fillStyle = "rgba(239,68,68,.55)"; tctx.fillRect(x - 1, 0, 2, h);
     tctx.fillStyle = "#ef4444"; tctx.beginPath(); tctx.moveTo(x - 6, 0); tctx.lineTo(x + 6, 0); tctx.lineTo(x, 9); tctx.fill(); });
-  CC.cuts.forEach(([a, b]) => { const x0 = txM(a), x1 = txM(b + 1); if (x1 < 0 || x0 > w) return;
+  cutRangesG().forEach(([g0, g1]) => { const x0 = txG(g0), x1 = txG(g1); if (x1 < 0 || x0 > w) return;
     tctx.fillStyle = "rgba(220,38,38,.38)"; tctx.fillRect(x0, 0, Math.max(2, x1 - x0), h);
     tctx.strokeStyle = "rgba(254,202,202,.5)"; tctx.lineWidth = 1; tctx.beginPath();
     for (let xx = x0 - h; xx < x1; xx += 10) { tctx.moveTo(Math.max(x0, xx), Math.max(0, x0 - xx)); tctx.lineTo(Math.min(x1, xx + h), Math.min(h, x1 - xx)); }
-    tctx.stroke(); tctx.fillStyle = "#fecaca"; tctx.font = "bold 11px sans-serif"; tctx.fillText("✂ 빠짐", Math.max(x0, 0) + 4, h - 4); });
+    tctx.stroke(); tctx.fillStyle = "#fecaca"; tctx.font = "bold 11px sans-serif"; tctx.fillText("✂ 빠짐", Math.max(x0, 0) + 4, h - 4);
+    tctx.fillStyle = "#ef4444"; tctx.fillRect(x0 - 2, 0, 4, h); tctx.fillRect(x1 - 2, 0, 4, h); });   // 양 끝 손잡이 (끌어서 길이 조절)
   if (cutA != null) { const x = tx(cutA); tctx.strokeStyle = "#f87171"; tctx.lineWidth = 2; tctx.setLineDash([5, 4]); tctx.beginPath(); tctx.moveTo(x, 0); tctx.lineTo(x, h); tctx.stroke(); tctx.setLineDash([]); }
   tctx.fillStyle = "#fafaf9"; tctx.fillRect(tx(cur) - 1, 0, 2, h);
+  if (drag && (drag.type === "tlIns" || drag.type === "ovwIns") && drag.moved && drag.at != null) {   // 끼워 넣을 새 자리
+    const x = txG(insGhostG()), lab = `＋ ${drag.p.it.name} → ${insWhere(drag.at)}`;
+    tctx.strokeStyle = "#4ade80"; tctx.lineWidth = 3; tctx.setLineDash([6, 4]); tctx.beginPath(); tctx.moveTo(x, 0); tctx.lineTo(x, h); tctx.stroke(); tctx.setLineDash([]);
+    tctx.font = "bold 12px sans-serif"; const tw = tctx.measureText(lab).width + 12, lx = Math.min(w - tw, Math.max(0, x + 6));
+    tctx.fillStyle = "#4ade80"; tctx.fillRect(lx, 14, tw, 18); tctx.fillStyle = "#052e16"; tctx.fillText(lab, lx + 6, 27);
+  }
   if (drag && drag.type === "tlBox" && drag.moved) {                   // 상자 선택
     const x0 = Math.min(drag.x0, drag.x1), y0 = Math.min(drag.y0, drag.y1);
     tctx.fillStyle = "rgba(56,189,248,.15)"; tctx.fillRect(x0, y0, Math.abs(drag.x1 - drag.x0), Math.abs(drag.y1 - drag.y0));
@@ -653,7 +664,10 @@ let playCut = null;                 // 재생을 빼는 구간 안에서 시작�
 function onVF(now, meta) {
   if (!V.paused) {
     const f0 = Math.min(M.n - 1, Math.round(meta.mediaTime * M.fps)), c = cutAt(f0);
-    if (c && c !== playCut && c[1] + 1 < M.n) { V.currentTime = (c[1] + 1 + 0.5) / M.fps; V.requestVideoFrameCallback(onVF); return; }   // 빼는 구간은 건너뜀
+    if (c && !(playCut && playCut[0] === c[0])) {   // 빼는 구간은 건너뜀 (조각 끝까지 빼면 다음 조각으로)
+      if (c[1] + 1 < M.n) { V.currentTime = (c[1] + 1 + 0.5) / M.fps; V.requestVideoFrameCallback(onVF); return; }
+      const nx = nextPiece(curPiece()); if (nx && !switching) { enterPiece(nx, startOf(nx), true); V.requestVideoFrameCallback(onVF); return; }
+    }
     if (!c) playCut = null;
   }
   if (switching || V.seeking) { V.requestVideoFrameCallback(onVF); return; }   // 바꿔 끼우는 중·자리 옮기는 중 화면은 건너뜀 (처음 장면이 잠깐 잡히는 것)
@@ -694,7 +708,7 @@ function changedLite() {             // 화면만 다시 그림 (저장은 안 �
   drawTL(); draw(); updSide();
   const nS = Object.values(ED.segs).filter(e => Object.keys(e).length).length, nA = ED.added.filter(a => !a.del).length;
   const cc = CUT();
-  $("sumEd").textContent = `고친 블러 구간 ${nS}개 · 새로 그린 블러 ${nA}개` + (cc.cuts.length || cc.ins.length ? ` · 빼는 구간 ${cc.cuts.length}곳 · 끼워 넣는 영상 ${cc.ins.length}개` : "");
+  $("sumEd").textContent = `고친 블러 구간 ${nS}개 · 새로 그린 블러 ${nA}개` + (cc.cuts.length || cc.ins.length ? ` · 빼는 구간 ${cc.cuts.length + cc.ins.reduce((s, it) => s + (it.cuts || []).length, 0)}곳 · 끼워 넣는 영상 ${cc.ins.length}개` : "");
   showMarks(); showCuts(); cutTag();
 }
 // ---------- 보면서 표시해 두기 (M) → 다 본 뒤 표시한 곳만 돌아가서 고치기 (J 다음 · H 이전) ----------
@@ -745,7 +759,24 @@ function showMarks() {
 // ---------- 컷 편집: 빼는 구간 (X 두 번) · 영상 끼워 넣기 → 수정본 만들 때 반영 ----------
 let cutA = null;                    // 빼기 시작을 찍어 둔 프레임 (끝을 기다리는 중)
 function CUT() { const E = MAIN_ED || ED; E.cut = E.cut || { cuts: [], ins: [] }; E.cut.cuts = E.cut.cuts || []; E.cut.ins = E.cut.ins || []; return E.cut; }   // 컷 편집은 본편 것
-function cutAt(f) { if (typeof CJ !== "undefined" && CJ !== MAIN) return null; return CUT().cuts.find(([a, b]) => a <= f && f <= b) || null; }
+function insOfCur() { if (typeof CJ === "undefined" || CJ === MAIN) return null; const p = curPiece(); return p && p.kind === "i" ? p.it : null; }
+function getCuts() {                         // 지금 보는 조각의 빼는 구간 [[시작, 끝(포함)]] (그 조각 프레임). 끼워 넣은 영상 것은 초로 저장돼 있음
+  if (typeof CJ === "undefined" || CJ === MAIN) return CUT().cuts.map(c => [c[0], c[1]]);
+  const it = insOfCur(); if (!it || !M) return [];
+  return (it.cuts || []).map(([s, e]) => { const a = Math.round(s * M.fps); return [a, Math.max(a, Math.round(e * M.fps) - 1)]; });
+}
+function setCuts(cs) {                       // 겹치면 합쳐서 저장
+  const m = []; cs.slice().sort((p, q) => p[0] - q[0]).forEach(r => { if (m.length && r[0] <= m[m.length - 1][1] + 1) m[m.length - 1][1] = Math.max(m[m.length - 1][1], r[1]); else m.push([r[0], r[1]]); });
+  if (CJ === MAIN) CUT().cuts = m;
+  else { const it = insOfCur(); if (it) it.cuts = m.map(([a, b]) => [+(a / M.fps).toFixed(4), +((b + 1) / M.fps).toFixed(4)]); }
+}
+function snapCut() { hist.push("CUT:" + JSON.stringify(CUT())); if (hist.length > 200) hist.shift(); }   // 컷 편집 되돌리기용 (끼워 넣은 영상을 보는 중에도)
+function cutRangesG() {                      // 모든 빼는 구간 → 합친 결과 위치 [g0, g1]
+  const out = []; CUT().cuts.forEach(([a, b]) => out.push([toG(a, MAIN), toG(b + 1, MAIN)]));
+  for (const p of PIECES) if (p.kind === "i") (p.it.cuts || []).forEach(([s, e]) => out.push([p.g0 + s * MF, Math.min(p.g1, p.g0 + e * MF)]));
+  return out;
+}
+function cutAt(f) { return getCuts().find(([a, b]) => a <= f && f <= b) || null; }
 
 // ---------- 끼워 넣은 영상: 본편과 한 화면 · 한 타임라인에서 (합친 결과처럼 이어서 보기 · 그 영상 블러도 여기서 고치기) ----------
 // 타임라인·전체 보기는 '합친 결과'의 시간축(G = 본편 프레임 단위)으로 그림. 영상·블러 데이터는 지금 보는 조각(CJ)의 것.
@@ -895,13 +926,22 @@ V.addEventListener("ended", () => {           // 다 보면 다음 조각으로 
 });
 function secTxt(fr) { const s = fr / M.fps; return s >= 60 ? `${Math.floor(s / 60)}분 ${Math.round(s % 60)}초` : `${s.toFixed(1)}초`; }
 function cutKey() {
-  if (CJ !== MAIN) return msg("빼기는 본편 구간에서 해 주세요 (끼워 넣은 영상을 빼려면 오른쪽 목록의 ✕)", "bad");
+  if (CJ !== MAIN && !insOfCur()) return msg("여기서는 뺄 수 없어요", "bad");
   if (cutA == null) { cutA = cur; msg(`빼기 시작 ${fmt(cur)} — 뺄 구간 끝에서 X를 한 번 더 (Esc 취소)`, "ok"); drawTL(); showCuts(); return; }
   const a = Math.min(cutA, cur), b = Math.max(cutA, cur); cutA = null;
-  snapshot(); const c = CUT();
-  c.cuts.push([a, b]); c.cuts.sort((p, q) => p[0] - q[0]);
-  const m = []; for (const r of c.cuts) { if (m.length && r[0] <= m[m.length - 1][1] + 1) m[m.length - 1][1] = Math.max(m[m.length - 1][1], r[1]); else m.push([r[0], r[1]]); }
-  c.cuts = m; changed(); msg(`${fmt(a)} ~ ${fmt(b)} (${secTxt(b - a + 1)}) 빼기로 했어요 — 수정본 만들 때 반영`, "ok");
+  snapCut(); setCuts([...getCuts(), [a, b]]); changed(); msg(`${fmt(a)} ~ ${fmt(b)} (${secTxt(b - a + 1)}) 뺐어요 — 이어진 모습을 바로 미리 보여 드려요 (수정본 만들 때 실제로 반영)`, "ok");
+  cutPreview(a, b);
+}
+let cutPrevT = null;
+function cutPreview(a, b) {                  // 빼기 직후: 뺀 곳 2초 앞부터 재생 → 뺀 구간을 건너뛰고 이어지는 모습 확인 → 뺀 곳 뒤 2초쯤에서 멈춤
+  clearTimeout(cutPrevT);
+  const pre = Math.round(2 * M.fps), from = Math.max(0, a - pre);
+  V.pause(); setFrame(from);
+  if (a <= 0 && b + 1 >= M.n) return;
+  playCut = null; V.play().catch(() => {});
+  const stopG = toG(Math.min(M.n - 1, b + 1)) + pre * MF / M.fps;   // 합친 결과 위치로 (조각 끝을 넘어 다음 조각까지 가도 멈춤)
+  const tick = () => { if (V.paused && !switching) return; if (!switching && toG(cur) >= Math.min(GN - 1, stopG)) { V.pause(); setFrame(cur); return; } cutPrevT = setTimeout(tick, 100); };   // 중간에 끼워 넣은 영상이 있으면 그것도 지나감 (합친 결과 그대로)
+  cutPrevT = setTimeout(tick, 100);
 }
 function insWhere(at) { return at <= 0 ? "맨 앞" : at >= MM().n ? "맨 뒤" : fmtG(at) + " 앞"; }
 function showCuts() {
@@ -913,12 +953,14 @@ function showCuts() {
     const pc = PIECES.find(p => p.kind === "i" && p.k === i);
     items.push({ t: it.at, h: `<div class="it ins"><button class="go" data-g="${pc ? pc.g0 : toG(it.at, MAIN)}" title="그 영상 처음으로 (블러도 거기서 바로 고쳐요)">＋ ${insWhere(it.at)} · ${esc(it.name)}<span class="st">${st}</span></button>`
       + (it.jid && inf.status !== "error" ? "" : `<button class="ed" data-insjob="${i}" title="이 영상의 자동 블러를 (다시) 만들어요">블러 만들기</button>`)
-      + `<button class="x" data-ins="${i}" title="이 영상 빼기">✕</button></div>` }); });
+      + `<button class="x" data-ins="${i}" title="이 영상 빼기">✕</button></div>` });
+    (it.cuts || []).forEach(([s, e], j) => items.push({ t: it.at + 0.5, h: `<div class="it cut"><button class="go" data-g="${pc ? pc.g0 + s * MF : toG(it.at, MAIN)}">✂ ${esc(it.name)} 안 ${s.toFixed(1)}~${e.toFixed(1)}초 빼기 · ${(e - s).toFixed(1)}초</button><button class="x" data-icut="${i}.${j}" title="이 빼기 취소">✕</button></div>` })); });
   items.sort((p, q) => p.t - q.t);
   el.innerHTML = (cutA != null ? `<div class="muted">빼기 시작 ${fmtG(cutA)} — 끝에서 X</div>` : "") + (items.length ? items.map(x => x.h).join("")
     : '<span class="muted">뺄 곳 시작에서 <b>X</b>, 끝에서 <b>X</b>. 오프닝·클로징은 <b>＋ 영상 끼워 넣기</b></span>');
   el.querySelectorAll("button.go").forEach(b => b.onclick = () => { V.pause(); goG(+b.dataset.g); });
-  el.querySelectorAll("button[data-cut]").forEach(b => b.onclick = () => { snapshot(); CUT().cuts.splice(+b.dataset.cut, 1); changed(); });
+  el.querySelectorAll("button[data-cut]").forEach(b => b.onclick = () => { snapCut(); CUT().cuts.splice(+b.dataset.cut, 1); changed(); });
+  el.querySelectorAll("button[data-icut]").forEach(b => b.onclick = () => { const [k, j] = b.dataset.icut.split(".").map(Number); snapCut(); CUT().ins[k].cuts.splice(j, 1); changed(); });
   el.querySelectorAll("button[data-ins]").forEach(b => b.onclick = () => {
     const k = +b.dataset.ins, pc = PIECES.find(p => p.kind === "i" && p.k === k);
     const out = () => { snapshot(); CUT().ins.splice(k, 1); for (const key of Object.keys(CTX)) if (key.startsWith("raw:")) delete CTX[key]; changed(); setTimeout(loadSeq, 700); };
@@ -1138,6 +1180,36 @@ OV.addEventListener("pointerup", ev => {
 });
 
 // 타임라인 조작
+// 끼워 넣은 영상 옮기기: 그 영상을 뺀 순서에서 x 자리가 본편 몇 프레임 앞인지 (다른 끼워 넣은 영상 위면 그 영상 앞/뒤)
+function insAtWithout(k, x) {
+  let g = 0; const mm = MM();
+  for (const p of PIECES) {
+    if (p.kind === "i" && p.k === k) continue;
+    const len = p.g1 - p.g0;
+    if (x < g + len) return p.kind === "m" ? Math.round(p.a + Math.max(0, x - g)) : p.it.at;
+    g += len;
+  }
+  return mm ? mm.n : 0;
+}
+function insDragMove(x) {                    // 끄는 중: 새 자리 계산 (화면 왼쪽 끝 = 맨 앞, 오른쪽 끝 = 맨 뒤)
+  drag.at = Math.max(0, Math.min(MM().n, insAtWithout(drag.k, x)));
+  msg(`'${drag.p.it.name}' → ${insWhere(drag.at)}에 끼워 넣기 (놓으면 옮겨져요)`);
+  drawTL();
+}
+function insDragEnd(d) {                     // 놓았을 때: 옮겼으면 저장, 안 옮겼으면 (그냥 누름) 그 영상으로
+  if (!d.moved) return false;
+  const it = CUT().ins[d.k];
+  if (it && d.at != null && d.at !== it.at) { snapCut(); it.at = d.at; changed(); msg(`'${it.name}'을(를) ${insWhere(d.at)}로 옮겼어요 (되돌리기: Ctrl+Z)`, "ok"); }
+  else { msg(""); drawTL(); }
+  return true;
+}
+function cutEdgeAt(ev) {                     // 빼는 구간의 양 끝 가까이 → { i, side: 0 시작 / 1 끝 }
+  if (!M) return null;
+  const r = TL.getBoundingClientRect(), x = ev.clientX - r.left, txM = f => (toG(f) - tlStart) / tlSpan * r.width;
+  let best = null;
+  getCuts().forEach(([a, b], i) => { for (const [side, xx] of [[0, txM(a)], [1, txM(b + 1)]]) { const d = Math.abs(x - xx); if (d < 7 && (!best || d < best.d)) best = { i, side, d }; } });
+  return best;
+}
 function tlG(ev) { const r = TL.getBoundingClientRect(); return tlStart + (ev.clientX - r.left) / r.width * tlSpan; }   // 합친 결과 위치
 function tlFrame(ev) { return toLc(tlG(ev)); }      // 지금 조각의 프레임
 function tlRow(ev) { const r = TL.getBoundingClientRect(); return Math.floor((ev.clientY - r.top - 14) / ROWH); }
@@ -1155,9 +1227,11 @@ function tlEdgeAt(ev) {             // 막대 끝(기간 바꾸는 손잡이) �
 TL.addEventListener("pointerdown", ev => {
   if (!M || switching) return;
   { const g = tlG(ev), pp = pieceAtG(g);               // 다른 조각 위를 누름 → 그 조각으로 바꿔 끼우고 그 위치로
+    if (pp && pp.kind === "i" && pp.ctx !== CJ) { TL.setPointerCapture(ev.pointerId); drag = { type: "tlIns", k: pp.k, p: pp, off: g - pp.g0, g, x0: ev.clientX, moved: false, at: null }; return; }   // 끼워 넣은 영상: 누르면 그 영상으로, 좌우로 끌면 끼워 넣는 자리 옮기기
     if (pp && pp.ctx !== CJ) { TL.setPointerCapture(ev.pointerId); V.pause(); selectOnly(null); enterPiece(pp, localIn(pp, g)); drag = { type: "tlSeek" }; return; } }
   const f = tlFrame(ev), ri = tlRow(ev), r = TL.getBoundingClientRect(), pxf = tlSpan / r.width;
   TL.setPointerCapture(ev.pointerId);
+  { const ce = cutEdgeAt(ev); if (ce && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey) { snapCut(); V.pause(); clearTimeout(cutPrevT); drag = { type: "tlCut", i: ce.i, side: ce.side, moved: false }; return; } }   // ✂ 빼는 구간 끝 끌기 = 길이 조절
   let hit = null;
   for (const [id, a, b] of allBars()) if (rowOf(id) === ri && f >= a && f <= b + 1) hit = id;
   if (ev.shiftKey) {                                   // Shift: 클릭 = 선택 더하기/빼기, 끌기 = 상자 선택
@@ -1198,8 +1272,16 @@ function applyTL(f) {               // 끄는 중: 재생선·키프레임·블�
   setFrame(drag.type === "tlStart" ? ed.start : ed.end, true, false);   // 끄는 동안 영상도 그 프레임을 보여 줌
 }
 TL.addEventListener("pointermove", ev => {
-  if (!drag) { if (M) { const eg = tlEdgeAt(ev); TL.style.cursor = eg ? "ew-resize" : "pointer"; } return; }
+  if (!drag) { if (M) { const pp = pieceAtG(tlG(ev)); if (pp && pp.kind === "i" && pp.ctx !== CJ) { TL.style.cursor = "grab"; return; } if (cutEdgeAt(ev)) { TL.style.cursor = "col-resize"; return; } const eg = tlEdgeAt(ev); TL.style.cursor = eg ? "ew-resize" : "pointer"; } return; }
   if (!drag.type.startsWith("tl")) return;
+  if (drag.type === "tlIns") { if (Math.abs(ev.clientX - drag.x0) > 4) drag.moved = true; if (drag.moved) insDragMove(tlG(ev) - drag.off); return; }
+  if (drag.type === "tlCut") {                       // 빼는 구간 끝 옮기기 (앞뒤 빼는 구간과 겹치지 않게)
+    const cs = getCuts(), c = cs[drag.i]; if (!c) return;
+    const f = toLc(Math.max(tlStart, Math.min(tlStart + tlSpan - 1, tlG(ev)))), lo = drag.i > 0 ? cs[drag.i - 1][1] + 1 : 0, hi = drag.i + 1 < cs.length ? cs[drag.i + 1][0] - 1 : M.n - 1;
+    if (drag.side === 0) c[0] = Math.max(lo, Math.min(c[1], f)); else c[1] = Math.min(hi, Math.max(c[0], f - 1));
+    setCuts(cs); drag.moved = true; setFrame(drag.side === 0 ? c[0] : c[1], true, false);
+    msg(`빼는 구간 ${fmt(c[0])} ~ ${fmt(c[1])} (${secTxt(c[1] - c[0] + 1)}) — 놓으면 이어진 모습을 미리 보여 드려요`); return;
+  }
   if (drag.type === "tlBox") {
     const r = TL.getBoundingClientRect(); drag.x1 = ev.clientX - r.left; drag.y1 = ev.clientY - r.top;
     if (Math.hypot(drag.x1 - drag.x0, drag.y1 - drag.y0) > 4) drag.moved = true;
@@ -1223,6 +1305,8 @@ TL.addEventListener("pointermove", ev => {
 TL.addEventListener("pointerup", () => {
   stopAuto();
   const d = drag; if (!d) return; drag = null;
+  if (d.type === "tlIns") { if (!insDragEnd(d)) { V.pause(); selectOnly(null); enterPiece(d.p, localIn(d.p, d.g)); } return; }
+  if (d.type === "tlCut") { if (!d.moved) { hist.pop(); drawTL(); return; } const c = getCuts()[d.i]; changed(); msg(`빼는 구간을 ${fmt(c[0])} ~ ${fmt(c[1])} (${secTxt(c[1] - c[0] + 1)})로 바꿨어요 (되돌리기: Ctrl+Z)`, "ok"); cutPreview(c[0], c[1]); return; }
   if (d.type === "tlBox") {
     if (!d.moved) { if (d.hit != null) toggleSel(d.hit); }
     else {
@@ -1250,6 +1334,7 @@ OVW.addEventListener("pointerdown", ev => {
   if (switching) return;
   OVW.setPointerCapture(ev.pointerId);
   const f = ovwF(ev), where = ovwEdge(ev);
+  { const pp = pieceAtG(f); if (pp && pp.kind === "i" && pp.ctx !== CJ && where !== "L" && where !== "R") { drag = { type: "ovwIns", k: pp.k, p: pp, off: f - pp.g0, f, x0: ev.clientX, moved: false, at: null }; return; } }   // 끼워 넣은 영상: 끌면 자리 옮기기
   if (where === "L" || where === "R") { drag = { type: "ovw" + where, moved: false }; return; }
   if (where === "in") { drag = { type: "ovwPan", off: f - tlStart, x0: ev.clientX, moved: false, f }; return; }
   ovwClick(f, ev);
@@ -1267,9 +1352,10 @@ function ovwClick(g, ev) {          // 그 위치로 이동 (다른 조각이면
 }
 OVW.addEventListener("pointermove", ev => {
   if (!M) return;
-  if (!drag) { const w = ovwEdge(ev); OVW.style.cursor = w === "L" || w === "R" ? "ew-resize" : w === "in" ? "grab" : "pointer"; return; }
+  if (!drag) { const w = ovwEdge(ev), pp = pieceAtG(ovwF(ev)); OVW.style.cursor = w === "L" || w === "R" ? "ew-resize" : pp && pp.kind === "i" && pp.ctx !== CJ ? "grab" : w === "in" ? "grab" : "pointer"; return; }
   if (!drag.type.startsWith("ovw")) return;
   const f = ovwF(ev);
+  if (drag.type === "ovwIns") { if (Math.abs(ev.clientX - drag.x0) > 4) drag.moved = true; if (drag.moved) insDragMove(f - drag.off); return; }
   if (drag.type === "ovwPan") { if (Math.abs(ev.clientX - drag.x0) > 3) drag.moved = true; if (drag.moved) { tlStart = f - drag.off; clampView(); drawTL(); } return; }
   drag.moved = true;
   if (drag.type === "ovwL") { const end = tlStart + tlSpan; tlStart = Math.min(f, end - 30); tlSpan = end - tlStart; }
@@ -1278,6 +1364,7 @@ OVW.addEventListener("pointermove", ev => {
 });
 OVW.addEventListener("pointerup", ev => {
   const d = drag; if (!d || !d.type.startsWith("ovw")) return; drag = null;
+  if (d.type === "ovwIns") { if (!insDragEnd(d)) ovwClick(d.f, ev); return; }
   if (d.type === "ovwPan" && !d.moved) ovwClick(d.f, ev);
 });
 // 맨 아래 좌우 이동 막대
@@ -1454,7 +1541,7 @@ $("bDraw").onclick = () => setTool(tool === "draw" ? null : "draw");
 $("bOutline").onclick = () => { showOutline = !showOutline; $("bOutline").classList.toggle("on", showOutline); draw(); };
 $("bPreview").onclick = () => { showPreview = !showPreview; $("bPreview").classList.toggle("on", showPreview); draw(); };
 $("bUndo").onclick = undo;
-function undo() { if (!hist.length) return; ED = JSON.parse(hist.pop()); if (CJ === MAIN) { MAIN_ED = ED; if (CTX[MAIN]) CTX[MAIN].ED = ED; } else if (CTX[CJ]) CTX[CJ].ED = ED; changed(); }
+function undo() { if (!hist.length) return; const s_ = hist.pop(); if (s_.startsWith("CUT:")) { (MAIN_ED || ED).cut = JSON.parse(s_.slice(4)); changed(); return; } ED = JSON.parse(s_); if (CJ === MAIN) { MAIN_ED = ED; if (CTX[MAIN]) CTX[MAIN].ED = ED; } else if (CTX[CJ]) CTX[CJ].ED = ED; changed(); }
 $("bPlay").onclick = togglePlay;
 $("bB1f").onclick = () => stepL(-1);
 $("bF1f").onclick = () => stepL(1);

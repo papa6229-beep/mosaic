@@ -2,7 +2,8 @@
 블러·자막은 원래 시간대로 먼저 다 입힌 뒤 마지막에 자르고 이어 붙임 → 입힌 자막도 같이 잘리고 같이 밀림 (따로 맞출 게 없음).
 고친 내용(edits.json)의 "cut": {"cuts": [[시작프레임, 끝프레임], ...], "ins": [{"at": 프레임, "path": 파일, "name": 이름}, ...]}
   · 프레임 번호는 원본 기준 (검수 화면과 같음). 끝프레임까지 포함해서 뺌
-  · at 프레임 '앞'에 끼워 넣음 (at = 전체 장수면 맨 뒤)"""
+  · at 프레임 '앞'에 끼워 넣음 (at = 전체 장수면 맨 뒤)
+  · 끼워 넣는 영상 안에서 뺄 곳: ins 항목의 "cuts": [[시작초, 끝초], ...] (그 영상 기준 초, 끝초는 안 포함)"""
 import os, re, json, math, subprocess
 from fractions import Fraction
 
@@ -60,7 +61,8 @@ def ins_list(cut, n):
     for k, it in enumerate((cut or {}).get("ins", [])):
         p = it.get("path") or ""
         if p and os.path.isfile(p):
-            out.append({"at": max(0, min(n, int(it.get("at", 0)))), "path": p, "name": it.get("name") or os.path.basename(p), "k": k})
+            out.append({"at": max(0, min(n, int(it.get("at", 0)))), "path": p, "name": it.get("name") or os.path.basename(p), "k": k,
+                        "cuts": [(float(a), float(b)) for a, b in (it.get("cuts") or []) if float(b) > float(a)]})
     out.sort(key=lambda x: (x["at"], x["k"]))
     return out
 
@@ -79,6 +81,15 @@ def plan(cut, n, D, ofr):
     for it in ins:
         d_ = _info(it["path"])["dur"]
         it["nf"] = max(1, int(math.floor(d_ * fr + 1e-6)))
+        keep_s, s0 = [], 0                              # 끼워 넣는 영상 안에서 남길 구간 → [(시작장, 장수)] (결과 초당 장수 기준)
+        for a, b in sorted(it["cuts"]):
+            sa, sb = max(0, int(round(a * fr))), min(it["nf"], int(round(b * fr)))
+            if sa > s0:
+                keep_s.append((s0, sa - s0))
+            s0 = max(s0, sb)
+        if s0 < it["nf"]:
+            keep_s.append((s0, it["nf"] - s0))
+        it["parts"] = keep_s
         o = -(-it["at"] // D)
         for a, b in cuts:                               # 빼는 구간 안이면 그 구간 자리로
             if a <= o <= b:
@@ -104,11 +115,11 @@ def plan(cut, n, D, ofr):
     for seg in seq:
         for it in ins:
             if it["o"] == seg[1] and id(it) not in used:
-                out.append(("i", it["path"], it["nf"], it["nf"] / fr)); used.add(id(it))
+                out += [("i", it["path"], nf_, nf_ / fr, sf_) for sf_, nf_ in it["parts"]]; used.add(id(it))
         out.append(seg)
     for it in ins:                                      # 남은 것 (맨 뒤, 또는 빼는 구간 뒤 끝)
         if id(it) not in used:
-            out.append(("i", it["path"], it["nf"], it["nf"] / fr)); used.add(id(it))
+            out += [("i", it["path"], nf_, nf_ / fr, sf_) for sf_, nf_ in it["parts"]]; used.add(id(it))
     return out
 
 
@@ -166,12 +177,14 @@ def apply(src_out, cut, n, D, ofr, enc, fmt, W, H, info, job, run_prog, hw=False
                 fc.append(f"[0:a:{j}]atrim=start={float(a / fr):.6f}:end={float(b / fr):.6f},asetpts=PTS-STARTPTS[a{k}_{j}]")
         else:
             i, nf, du = idx[s[1]], s[2], float(s[3])
+            sf = s[4] if len(s) > 4 else 0                  # 끼워 넣는 영상 안에서 시작 장 (그 안에서 뺀 곳이 있으면 남긴 조각마다)
+            ss = float(sf / fr)
             fc.append(f"[{i}:v]scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1,"
-                      f"fps={ofr},trim=end_frame={nf},setpts=PTS-STARTPTS,format={fmt}[v{k}]")
+                      f"fps={ofr},trim=start_frame={sf}:end_frame={sf + nf},setpts=PTS-STARTPTS,format={fmt}[v{k}]")
             for j, A in enumerate(auds):
                 if ins_a[s[1]]:                         # 끼워 넣는 영상의 소리 (없으면 무음)
                     fc.append(f"[{i}:a:0]aresample={A['sr']},aformat=channel_layouts={A['layout']},apad,"
-                              f"atrim=end={du:.6f},asetpts=PTS-STARTPTS[a{k}_{j}]")
+                              f"atrim=start={ss:.6f}:end={ss + du:.6f},asetpts=PTS-STARTPTS[a{k}_{j}]")
                 else:
                     fc.append(f"anullsrc=r={A['sr']}:cl={A['layout']},atrim=end={du:.6f}[a{k}_{j}]")
         cat += f"[v{k}]" + "".join(f"[a{k}_{j}]" for j in range(len(auds)))
