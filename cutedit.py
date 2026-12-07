@@ -3,7 +3,8 @@
 고친 내용(edits.json)의 "cut": {"cuts": [[시작프레임, 끝프레임], ...], "ins": [{"at": 프레임, "path": 파일, "name": 이름}, ...]}
   · 프레임 번호는 원본 기준 (검수 화면과 같음). 끝프레임까지 포함해서 뺌
   · at 프레임 '앞'에 끼워 넣음 (at = 전체 장수면 맨 뒤)
-  · 끼워 넣는 영상 안에서 뺄 곳: ins 항목의 "cuts": [[시작초, 끝초], ...] (그 영상 기준 초, 끝초는 안 포함)"""
+  · 끼워 넣는 영상 안에서 뺄 곳: ins 항목의 "cuts": [[시작초, 끝초], ...] (그 영상 기준 초, 끝초는 안 포함)
+  · ins 항목의 "mode": "over" = 덮어쓰기 (그 자리부터 끼워 넣는 영상 길이만큼 본편을 가림). 없으면 끼워 넣기 (본편이 뒤로 밀림)"""
 import os, re, json, math, subprocess
 from fractions import Fraction
 
@@ -62,7 +63,8 @@ def ins_list(cut, n):
         p = it.get("path") or ""
         if p and os.path.isfile(p):
             out.append({"at": max(0, min(n, int(it.get("at", 0)))), "path": p, "name": it.get("name") or os.path.basename(p), "k": k,
-                        "cuts": [(float(a), float(b)) for a, b in (it.get("cuts") or []) if float(b) > float(a)]})
+                        "cuts": [(float(a), float(b)) for a, b in (it.get("cuts") or []) if float(b) > float(a)],
+                        "over": it.get("mode") == "over"})
     out.sort(key=lambda x: (x["at"], x["k"]))
     return out
 
@@ -90,10 +92,25 @@ def plan(cut, n, D, ofr):
         if s0 < it["nf"]:
             keep_s.append((s0, it["nf"] - s0))
         it["parts"] = keep_s
+    for it in ins:                                      # 덮어쓰기: 그 자리부터 영상 길이만큼 본편을 뺌
+        if it["over"] and it["parts"]:
+            o0 = -(-it["at"] // D)
+            tot = sum(nf_ for _, nf_ in it["parts"])
+            if o0 < No:
+                cuts.append((o0, min(No - 1, o0 + tot - 1)))
+    cuts.sort()
+    mg = []
+    for a, b in cuts:
+        if mg and a <= mg[-1][1] + 1:
+            mg[-1] = (mg[-1][0], max(mg[-1][1], b))
+        else:
+            mg.append((a, b))
+    cuts = mg
+    for it in ins:
         o = -(-it["at"] // D)
-        for a, b in cuts:                               # 빼는 구간 안이면 그 구간 자리로
+        for a, b in cuts:                               # 빼는 구간 안이면 그 구간이 끝난 자리로 (남기는 다음 구간 바로 앞 = 뺀 자리)
             if a <= o <= b:
-                o = a
+                o = b + 1
         it["o"] = min(No, o)
     keep, s = [], 0                                     # 남기는 구간
     for a, b in cuts:
