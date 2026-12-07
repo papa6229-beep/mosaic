@@ -63,11 +63,38 @@ def font_dirs():
     return ds
 
 
+def _reg_fonts():
+    """윈도 글꼴 목록(레지스트리)에 적힌 글꼴 중 글꼴 폴더 밖에 있는 것 {파일 이름: 경로} (설치 프로그램이 다른 곳에 깔아 둔 글꼴)"""
+    out = {}
+    try:
+        import winreg
+    except ImportError:
+        return out
+    for root in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        try:
+            k = winreg.OpenKey(root, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts")
+        except OSError:
+            continue
+        i = 0
+        while True:
+            try:
+                _, v, _ = winreg.EnumValue(k, i)
+            except OSError:
+                break
+            i += 1
+            if isinstance(v, str) and os.path.isabs(v) and v.lower().endswith((".ttf", ".otf", ".ttc")) and os.path.exists(v):
+                out.setdefault(os.path.basename(v), v)
+    return out
+
+
 def font_path(name):
     for d in font_dirs():
         p = os.path.join(d, name)
         if os.path.exists(p):
             return p
+    p = _reg_fonts().get(name)
+    if p:
+        return p
     return os.path.join(ROOT, "fonts", DEFAULT_STYLE["font"])
 
 
@@ -94,6 +121,51 @@ def _font_info(p):
         return None
 
 
+def _ko_name(p):
+    """글꼴 파일 안에 적힌 한글 이름 (예: KOMACON.ttf → 만화진흥원체). 없으면 None
+    (글꼴 목록은 영어 이름으로만 읽어서 '만화진흥원체'처럼 한글 이름으로 찾으면 안 나왔음)"""
+    import struct
+    try:
+        with open(p, "rb") as f:
+            b = f.read(12)
+            base = 0
+            if b[:4] == b"ttcf":                     # 글꼴 묶음(.ttc)은 첫 글꼴
+                f.seek(12); base = struct.unpack(">I", f.read(4))[0]
+                f.seek(base); b = f.read(12)
+            n = struct.unpack(">H", b[4:6])[0]
+            dirs = f.read(16 * n)
+            for i in range(n):
+                tag, _, off, ln = struct.unpack(">4sIII", dirs[16 * i:16 * i + 16])
+                if tag == b"name":
+                    f.seek(off); nb = f.read(ln); break
+            else:
+                return None
+        cnt, so = struct.unpack(">HH", nb[2:6])
+        got = {}
+        for i in range(cnt):
+            pid, eid, lid, nid, ln, off = struct.unpack(">6H", nb[6 + 12 * i:18 + 12 * i])
+            if nid not in (1, 16):
+                continue
+            raw = nb[so + off:so + off + ln]
+            if pid == 3 and lid == 0x0412:
+                s = raw.decode("utf-16-be", "ignore")
+            elif pid == 1 and lid == 23:             # 맥용 한국어 이름
+                s = raw.decode("cp949", "ignore")
+            else:
+                continue
+            s = s.strip().strip("\x00")
+            if s and any("\uac00" <= ch <= "\ud7a3" for ch in s):
+                got.setdefault((nid, pid), s)
+        s = got.get((16, 3)) or got.get((1, 3)) or got.get((16, 1)) or got.get((1, 1))
+        if s:
+            for w in (" Regular", " Normal"):
+                if s.endswith(w):
+                    s = s[:-len(w)]
+        return s or None
+    except Exception:
+        return None
+
+
 def font_list():
     """고를 수 있는 글꼴: 생성기에 들어 있는 글꼴 + 이 PC에 설치된 글꼴 전부 (한글이 되는 것 먼저).
     글꼴이 수백 개라 처음 한 번만 읽고 기억해 둠 (글꼴 폴더가 바뀌면 다시 읽음)"""
@@ -101,12 +173,13 @@ def font_list():
     for d in font_dirs():
         for ext in ("*.ttf", "*.otf", "*.ttc", "*.TTF", "*.OTF", "*.TTC"):
             files += glob.glob(os.path.join(d, ext))
+    files += list(_reg_fonts().values())
     seen, uniq = set(), []
     for p in files:
         b = os.path.basename(p)
         if b.lower() not in seen:
             seen.add(b.lower()); uniq.append(p)
-    key = hashlib.md5("|".join(sorted(f"{os.path.basename(p)}:{os.path.getsize(p)}" for p in uniq)).encode()).hexdigest()
+    key = "v2:" + hashlib.md5("|".join(sorted(f"{os.path.basename(p)}:{os.path.getsize(p)}" for p in uniq)).encode()).hexdigest()
     try:
         c = json.load(open(FONT_CACHE, encoding="utf-8"))
         if c.get("key") == key:
@@ -122,6 +195,10 @@ def font_list():
         b = os.path.basename(p)
         mine = os.path.dirname(p) == os.path.join(ROOT, "fonts")
         label = KO_NAMES.get(b) or ("본고딕(Noto Sans KR) " + b.split("-")[-1].split(".")[0] if b.startswith("NotoSansKR") else nm)
+        kn = None if (KO_NAMES.get(b) or b.startswith("NotoSansKR")) else _ko_name(p)
+        if kn:                                       # 한글 이름이 있으면 한글 이름 (영어 이름)으로 → 어느 쪽으로 찾아도 나옴
+            sty = nm.split(" ")[-1] if " " in nm and nm.split(" ")[-1] in ("Bold", "Light", "Medium", "Thin", "Black", "Heavy", "SemiBold", "ExtraBold", "ExtraLight", "Italic") else ""
+            label = (kn if not sty or kn.endswith(sty) else kn + " " + sty) + f" ({nm})"
         out.append({"file": b, "label": label + ("" if ko else "  (한글 안 됨)"), "ko": ko, "mine": mine})
     out.sort(key=lambda x: (not x["mine"], not x["ko"], x["label"].lower()))
     try:

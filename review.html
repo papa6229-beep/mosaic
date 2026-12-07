@@ -160,7 +160,7 @@
     <div class="keys">
       <div class="kg"><div class="kt">재생</div>
         <div class="kr"><span class="kk"><kbd>Space</kbd></span><span>재생 / 멈춤</span></div>
-        <div class="kr"><span class="kk"><kbd>← →</kbd></span><span>1프레임 이동</span></div>
+        <div class="kr"><span class="kk"><kbd>← →</kbd></span><span>1프레임 이동 (옮긴 만큼 소리가 들려요)</span></div>
         <div class="kr"><span class="kk"><kbd>Shift</kbd> <i>+</i> <kbd>← →</kbd></span><span>1초 이동</span></div>
         <div class="kr"><span class="kk"><kbd>S</kbd></span><span>소리 켜기 / 끄기</span></div>
         <div class="kr"><span class="kk"><kbd>V</kbd> <kbd>B</kbd></span><span>재생 느리게 / 빠르게</span></div>
@@ -1547,14 +1547,88 @@ function dock() {
   $("bDock").onclick = dock;
   window.addEventListener("pagehide", () => { try { PW && PW.close(); } catch (e) {} });
 }
+// ---------- 방향키로 프레임을 옮기면 옮긴 구간의 소리를 들려줌 ----------
+// 받아쓰기·소리 막대에 쓰는 16kHz 소리 파일(audio16k.wav)에서 필요한 몇 초만 받아 와서 재생 (영상은 건드리지 않음)
+const SCRUB = (() => {
+  const CH = 4;                                      // 4초씩 나눠 받아 둠
+  let ctx = null, src = null, seq = 0;
+  const heads = new Map(), parts = new Map();
+  function head(jid) {
+    if (!heads.has(jid)) {
+      const p = fetch(`/review/${jid}/pcm`, { headers: { Range: "bytes=0-8191" } }).then(r => {
+        if (!r.ok) throw new Error("소리 없음"); return r.arrayBuffer();
+      }).then(b => {
+        const v = new DataView(b), id = o => String.fromCharCode(v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2), v.getUint8(o + 3));
+        let o = 12, sr = 16000, ch = 1;
+        while (o + 8 <= b.byteLength) {
+          const sz = v.getUint32(o + 4, true);
+          if (id(o) === "fmt ") { ch = v.getUint16(o + 10, true); sr = v.getUint32(o + 12, true); }
+          if (id(o) === "data") return { off: o + 8, sr, ch };
+          o += 8 + sz + (sz & 1);
+        }
+        throw new Error("wav");
+      });
+      p.catch(() => setTimeout(() => heads.delete(jid), 5000));   // 소리 파일을 만드는 중이었으면 잠시 뒤 다시
+      heads.set(jid, p);
+    }
+    return heads.get(jid);
+  }
+  function part(jid, h, k) {
+    const key = jid + ":" + k;
+    if (!parts.has(key)) {
+      const bps = 2 * h.ch, a = h.off + k * CH * h.sr * bps, b = a + CH * h.sr * bps - 1;
+      const p = fetch(`/review/${jid}/pcm`, { headers: { Range: `bytes=${a}-${b}` } })
+        .then(r => r.status === 206 ? r.arrayBuffer() : null)
+        .then(buf => buf ? new Int16Array(buf, 0, buf.byteLength >> 1) : null);
+      p.catch(() => parts.delete(key));
+      parts.set(key, p);
+      if (parts.size > 60) parts.delete(parts.keys().next().value);
+    }
+    return parts.get(key);
+  }
+  // t0~t1 (초) 구간 소리 재생. 키를 꾹 누르고 있으면 마지막 것만 들림
+  async function play(jid, t0, t1, vol = 1) {
+    if (t1 < t0) [t0, t1] = [t1, t0];
+    t0 = Math.max(0, t0); t1 = Math.min(t0 + 2, Math.max(t1, t0 + 0.02));
+    const my = ++seq;
+    try {
+      if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (ctx.state === "suspended") ctx.resume();
+      const h = await head(jid), per = CH * h.sr;
+      const s0 = Math.floor(t0 * h.sr), n = Math.max(1, Math.round((t1 - t0) * h.sr));
+      const k0 = Math.floor(s0 / per), k1 = Math.floor((s0 + n - 1) / per), got = [];
+      for (let k = k0; k <= k1; k++) got.push(part(jid, h, k));
+      const ps = await Promise.all(got);
+      if (my !== seq) return;
+      const buf = ctx.createBuffer(1, n, h.sr), out = buf.getChannelData(0);
+      for (let i = 0; i < n; i++) {
+        const s = s0 + i, p = ps[Math.floor(s / per) - k0], j = (s % per) * h.ch;
+        out[i] = p && j < p.length ? p[j] / 32768 : 0;
+      }
+      const fd = Math.min(n >> 2, Math.round(h.sr * 0.003));   // 앞뒤 3ms만 살짝 줄여 '틱' 소리 막기
+      for (let i = 0; i < fd; i++) { const g = i / fd; out[i] *= g; out[n - 1 - i] *= g; }
+      if (src) try { src.stop(); } catch (e) {}
+      const g = ctx.createGain(); g.gain.value = vol;
+      src = ctx.createBufferSource(); src.buffer = buf; src.connect(g); g.connect(ctx.destination); src.start();
+    } catch (e) {}
+  }
+  return { play, warm: jid => head(jid).then(h => part(jid, h, 0)).catch(() => {}) };
+})();
 function onKey(ev) {
   if (ev.target.tagName === "INPUT" || ev.target.tagName === "SELECT") return;
   const k = ev.key, K = (ev.code || "").startsWith("Key") ? ev.code.slice(3).toLowerCase() : (k.length === 1 ? k.toLowerCase() : k);   // 한글 입력 상태여도 동작
   if ((ev.ctrlKey || ev.metaKey) && K === "a") { ev.preventDefault(); selAll(); return; }
   if (k === " ") { ev.preventDefault(); togglePlay(); }
   if (K === "f" && PW && !PW.closed && !ev.ctrlKey && !ev.metaKey) { ev.preventDefault(); toggleFS(PW); return; }
-  else if (k === "ArrowLeft") { ev.preventDefault(); stepL(-(ev.shiftKey ? Math.round(M.fps) : 1)); }
-  else if (k === "ArrowRight") { ev.preventDefault(); stepL(ev.shiftKey ? Math.round(M.fps) : 1); }
+  else if (k === "ArrowLeft" || k === "ArrowRight") {
+    ev.preventDefault();
+    const n = (k === "ArrowLeft" ? -1 : 1) * (ev.shiftKey ? Math.round(M.fps) : 1), j0 = CJ, f0 = cur;
+    stepL(n);
+    if (!V.muted) {                                   // 옮긴 구간 소리 들려주기 (다른 조각으로 넘어가면 넘어간 곳부터)
+      const a = j0 === CJ ? f0 : cur - n;
+      SCRUB.play(CJ, (Math.min(a, cur) + 0.5) / M.fps, (Math.max(a, cur) + 0.5) / M.fps, V.volume);
+    }
+  }
   else if (k === "Home") { ev.preventDefault(); goEdge("start"); }
   else if (k === "End") { ev.preventDefault(); goEdge("end"); }
   else if (k === "Delete" || k === "Backspace") { ev.preventDefault(); delSel(); }

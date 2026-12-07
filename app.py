@@ -2334,6 +2334,30 @@ def review_wave(jid):
     return jsonify(out)
 
 
+_pcm_lock = threading.Lock()
+
+
+@app.get("/review/<jid>/pcm")
+def review_pcm(jid):
+    """방향키로 프레임을 옮길 때 그 구간 소리 (16kHz 한 채널 wav — 화면이 필요한 몇 초만 Range로 받아 감)"""
+    d = _jdir(jid)
+    if not d:
+        return jsonify(error="없는 작업"), 404
+    wav = os.path.join(d, "audio16k.wav")
+    if not os.path.exists(wav):
+        with _pcm_lock:
+            if not os.path.exists(wav):
+                import subs
+                try:
+                    r = json.load(open(os.path.join(d, "review.json"), encoding="utf-8"))
+                    tmp = wav + ".part.wav"
+                    subs.extract_audio(r["src"], tmp)
+                    os.replace(tmp, wav)
+                except Exception as e:
+                    return jsonify(error=str(e)[:200]), 404
+    return send_file(wav, mimetype="audio/wav", conditional=True, max_age=0)
+
+
 # ---------- 한 줄만 번역 (자막 화면에서 '다른 받아쓰기로 바꾸기') — 번역 모델을 띄워 두고 5분 쉬면 내림 ----------
 line_tr = {"tr": None, "last": 0.0}
 
@@ -2470,7 +2494,11 @@ def review_subs(jid):
         data["tr_current"] = data.get("tr") == subs.tr_id() and data.get("post", subs.POST_VER) == subs.POST_VER   # 지금 번역·정리 방식인지
         data.pop("asr_lines", None)
         data.pop("tr_lines", None)
-    return jsonify(subs=data, state=sub_state.get(jid), lang=subs.job_lang(d))
+    try:
+        fps = float(json.load(open(os.path.join(d, "review.json"), encoding="utf-8")).get("fps") or 0) or None
+    except Exception:
+        fps = None
+    return jsonify(subs=data, state=sub_state.get(jid), lang=subs.job_lang(d), fps=fps)
 
 
 _tm_lock = threading.Lock()

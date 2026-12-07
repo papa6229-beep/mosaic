@@ -149,9 +149,9 @@
       <select id="speed"><option value="0.5">0.5배</option><option value="0.75">0.75배</option><option value="1" selected>1배</option><option value="1.5">1.5배</option><option value="2">2배</option></select>
       <span class="tc"><b id="tc">0:00:00.0</b></span>
     </div>
-    <div class="tlbar"><span>소리·자막</span><button id="zOut" title="더 넓게 보기 (휠)">－</button><button id="zIn" title="더 자세히 보기 (휠)">＋</button><span id="zSpan"></span>
+    <div class="tlbar"><span>소리·자막</span><button id="zOut" title="더 넓게 보기 (- 키)">－</button><button id="zIn" title="더 자세히 보기 (+ 키)">＋</button><span id="zSpan"></span>
       <span style="flex:1"></span><span class="gapc" id="gapN"></span><button id="bGap" title="소리는 있는데 자막이 없는 다음 곳으로 (G)">다음 빈 곳 ▶ (G)</button><button id="bChk" title="'확인 필요' 표시가 붙은 다음 줄로 (C)">다음 확인 필요 ▶ (C)</button></div>
-    <canvas id="tlc" title="위: 전체 · 아래: 지금 위치 앞뒤 (소리 크기 + 자막). 빨간 곳 = 소리는 있는데 자막이 없는 곳. 누르면 그 위치로, 휠로 넓게/자세히"></canvas>
+    <canvas id="tlc" title="위: 전체 · 아래: 지금 위치 앞뒤 (소리 크기 + 자막). 빨간 곳 = 소리는 있는데 자막이 없는 곳. 누른 채 좌우로 끌면 영상 위치가 따라감 (누르기만 하면 안 옮겨짐), + - 키로 자세히/넓게"></canvas>
 
     <div class="box" id="makeBox" style="display:none">
       <h2>자막 만들기</h2>
@@ -179,8 +179,9 @@
       <h2>단축키 (글자 입력 칸 밖에서)</h2>
       <div class="keys">
         <span><kbd>Space</kbd></span><span>재생 / 멈춤 (글 쓰는 중엔 <kbd>Ctrl</kbd>+<kbd>Space</kbd>)</span>
-        <span><kbd>← →</kbd></span><span>0.1초 이동 · <kbd>Shift</kbd>와 같이 1초</span>
-        <span><kbd>↑ ↓</kbd></span><span>이전 / 다음 줄 고르고 그 위치로</span>
+        <span><kbd>← →</kbd></span><span>1프레임 이동 (옮긴 만큼 소리가 들려요) · <kbd>Shift</kbd>와 같이 1초</span>
+        <span><kbd>+</kbd> <kbd>-</kbd></span><span>소리·자막 막대 자세히 / 넓게</span>
+        <span><kbd>↑ ↓</kbd></span><span>이전 / 다음 줄 고르고 그 위치로 (줄을 마우스로 누르면 고르기만 하고 영상은 안 옮겨요)</span>
         <span><kbd>[</kbd> <kbd>]</kbd></span><span>고른 줄의 시작 / 끝을 지금 위치로</span>
         <span><kbd>Enter</kbd></span><span>고른 줄 한국어 고치기</span>
         <span><kbd>R</kbd></span><span>고른 줄 처음부터 다시 듣기</span>
@@ -415,7 +416,7 @@ $("list").addEventListener("click", e => {
   if (a === "st") {                                   // 이 줄만 꾸미기: 자막 모양 칸을 '고른 줄만'으로 열기
     setSel(i, true); STT = "line"; $("styleBox").style.display = "block"; fillStyle(); showCap(true); return; }
   if (a === "n") { snap(); L[i].nar = !L[i].nar; e.target.classList.toggle("on", !!L[i].nar); save(); showCap(true); return; }
-  if (i !== sel) setSel(i, !/TEXTAREA|INPUT/.test(e.target.tagName) && !e.target.isContentEditable);
+  if (i !== sel) setSel(i, false);                   // 줄을 눌러도 고르기만 하고 영상은 안 옮김 (방송본부 자막팀 요청)
 });
 let srcBefore = null;
 $("list").addEventListener("focusin", e => { if (e.target.classList && e.target.classList.contains("src")) srcBefore = e.target.innerText; });
@@ -624,7 +625,7 @@ function drawTL() {
 }
 function zoom(f) { SPAN = Math.max(5, Math.min(180, Math.round(SPAN * f))); drawTL(); }
 $("zIn").onclick = () => zoom(0.66); $("zOut").onclick = () => zoom(1.5);
-$("tlc").addEventListener("wheel", e => { e.preventDefault(); zoom(e.deltaY > 0 ? 1.25 : 0.8); }, { passive: false });
+// 소리·자막 막대 늘이기/줄이기는 + - 키로 (휠은 쓰지 않음: 방송본부 자막팀 요청)
 function nextGap() {
   calcGaps();
   const g = GAPS.find(g => g[0] > V.currentTime + 0.2) || GAPS[0];
@@ -641,7 +642,7 @@ function nextCheck() {
   msg(`확인 필요 ${ck.indexOf(i) + 1}/${ck.length} — ${i + 1}번 줄`, "ok");
 }
 $("bChk").onclick = nextCheck;
-// 타임라인: 아무 곳이나 누른 채 좌우로 끌면 영상 위치가 따라감 (위 전체 줄 = 영상 전체, 아래 = 지금 보는 범위)
+// 타임라인: 아무 곳이나 누른 채 좌우로 끌면 영상 위치가 따라감 (누르기만 하면 안 옮겨짐) (위 전체 줄 = 영상 전체, 아래 = 지금 보는 범위)
 // 자막 칸: 양 끝을 끌면 시작·끝(유지 시간), 가운데를 끌면 통째로 옮김. 앞뒤 자막과 겹치지 않게 멈춤
 let TLD = null;
 const TL_EDGE = 7, MIN_DUR = 0.2;
@@ -676,9 +677,8 @@ $("tlc").addEventListener("mousedown", e => {
     const l = L[h.sub];
     TLD = { kind: "sub", part: h.part, i: h.sub, x0: e.clientX, t0: h.t, s0: l.start, e0: l.end, a: m.a, moved: false };
   } else {
-    TLD = { kind: "scrub", area: h.area, a: h.area === "main" ? m.a : null };
+    TLD = { kind: "scrub", area: h.area, a: h.area === "main" ? m.a : null, x0: e.clientX, moved: false };   // 누르기만 하면 영상은 그대로
     const i = idxAt(h.t); if (i >= 0) setSel(i, false);
-    V.pause(); seekSoon(h.t);
   }
 });
 window.addEventListener("mousemove", e => {
@@ -690,6 +690,7 @@ window.addEventListener("mousemove", e => {
   }
   const m = $("tlc")._map, r = $("tlc").getBoundingClientRect(), px = e.clientX - r.left;
   if (TLD.kind === "scrub") {
+    if (!TLD.moved) { if (Math.abs(e.clientX - TLD.x0) < 4) return; TLD.moved = true; V.pause(); }   // 실제로 끌기 시작해야 따라감
     const t = TLD.area === "ov" ? px / m.w * m.D : TLD.a + px / m.w * m.span;
     seekSoon(t); return;
   }
@@ -709,7 +710,7 @@ window.addEventListener("mouseup", () => {
   const d = TLD; TLD = null;
   if (d.kind === "sub") {
     if (d.moved) { render(); setSel(d.i, false); save(); }
-    else { V.currentTime = Math.max(0, d.t0); tick(); }          // 끌지 않고 누르기만 하면 예전처럼 그 위치로
+    // 끌지 않고 누르기만 하면 고르기만 (영상 위치는 그대로)
   }
   drawTL();
 });
@@ -788,6 +789,74 @@ function dock() {
   $("bDock").onclick = dock;
   window.addEventListener("pagehide", () => { try { PW && PW.close(); } catch (e) {} });
 }
+// ---------- 방향키로 프레임을 옮기면 옮긴 구간의 소리를 들려줌 ----------
+// 받아쓰기·소리 막대에 쓰는 16kHz 소리 파일(audio16k.wav)에서 필요한 몇 초만 받아 와서 재생 (영상은 건드리지 않음)
+const SCRUB = (() => {
+  const CH = 4;                                      // 4초씩 나눠 받아 둠
+  let ctx = null, src = null, seq = 0;
+  const heads = new Map(), parts = new Map();
+  function head(jid) {
+    if (!heads.has(jid)) {
+      const p = fetch(`/review/${jid}/pcm`, { headers: { Range: "bytes=0-8191" } }).then(r => {
+        if (!r.ok) throw new Error("소리 없음"); return r.arrayBuffer();
+      }).then(b => {
+        const v = new DataView(b), id = o => String.fromCharCode(v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2), v.getUint8(o + 3));
+        let o = 12, sr = 16000, ch = 1;
+        while (o + 8 <= b.byteLength) {
+          const sz = v.getUint32(o + 4, true);
+          if (id(o) === "fmt ") { ch = v.getUint16(o + 10, true); sr = v.getUint32(o + 12, true); }
+          if (id(o) === "data") return { off: o + 8, sr, ch };
+          o += 8 + sz + (sz & 1);
+        }
+        throw new Error("wav");
+      });
+      p.catch(() => setTimeout(() => heads.delete(jid), 5000));   // 소리 파일을 만드는 중이었으면 잠시 뒤 다시
+      heads.set(jid, p);
+    }
+    return heads.get(jid);
+  }
+  function part(jid, h, k) {
+    const key = jid + ":" + k;
+    if (!parts.has(key)) {
+      const bps = 2 * h.ch, a = h.off + k * CH * h.sr * bps, b = a + CH * h.sr * bps - 1;
+      const p = fetch(`/review/${jid}/pcm`, { headers: { Range: `bytes=${a}-${b}` } })
+        .then(r => r.status === 206 ? r.arrayBuffer() : null)
+        .then(buf => buf ? new Int16Array(buf, 0, buf.byteLength >> 1) : null);
+      p.catch(() => parts.delete(key));
+      parts.set(key, p);
+      if (parts.size > 60) parts.delete(parts.keys().next().value);
+    }
+    return parts.get(key);
+  }
+  // t0~t1 (초) 구간 소리 재생. 키를 꾹 누르고 있으면 마지막 것만 들림
+  async function play(jid, t0, t1, vol = 1) {
+    if (t1 < t0) [t0, t1] = [t1, t0];
+    t0 = Math.max(0, t0); t1 = Math.min(t0 + 2, Math.max(t1, t0 + 0.02));
+    const my = ++seq;
+    try {
+      if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (ctx.state === "suspended") ctx.resume();
+      const h = await head(jid), per = CH * h.sr;
+      const s0 = Math.floor(t0 * h.sr), n = Math.max(1, Math.round((t1 - t0) * h.sr));
+      const k0 = Math.floor(s0 / per), k1 = Math.floor((s0 + n - 1) / per), got = [];
+      for (let k = k0; k <= k1; k++) got.push(part(jid, h, k));
+      const ps = await Promise.all(got);
+      if (my !== seq) return;
+      const buf = ctx.createBuffer(1, n, h.sr), out = buf.getChannelData(0);
+      for (let i = 0; i < n; i++) {
+        const s = s0 + i, p = ps[Math.floor(s / per) - k0], j = (s % per) * h.ch;
+        out[i] = p && j < p.length ? p[j] / 32768 : 0;
+      }
+      const fd = Math.min(n >> 2, Math.round(h.sr * 0.003));   // 앞뒤 3ms만 살짝 줄여 '틱' 소리 막기
+      for (let i = 0; i < fd; i++) { const g = i / fd; out[i] *= g; out[n - 1 - i] *= g; }
+      if (src) try { src.stop(); } catch (e) {}
+      const g = ctx.createGain(); g.gain.value = vol;
+      src = ctx.createBufferSource(); src.buffer = buf; src.connect(g); g.connect(ctx.destination); src.start();
+    } catch (e) {}
+  }
+  return { play, warm: jid => head(jid).then(h => part(jid, h, 0)).catch(() => {}) };
+})();
+let FPS = 30;
 function onKey(e) {
   if (e.key && (e.key === "f" || e.key === "F" || e.code === "KeyF") && PW && !PW.closed && !e.ctrlKey && !e.metaKey
       && !/TEXTAREA|INPUT|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); toggleFS(PW); return; }
@@ -798,7 +867,18 @@ function onKey(e) {
   const k = e.key;
   if (e.ctrlKey && (k === "z" || k === "Z")) { e.preventDefault(); undo(); }
   else if (k === " ") { e.preventDefault(); $("bPlay").click(); }
-  else if (k === "ArrowLeft" || k === "ArrowRight") { e.preventDefault(); V.currentTime = Math.max(0, V.currentTime + (k === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 1 : 0.1)); }
+  else if (k === "ArrowLeft" || k === "ArrowRight") {
+    e.preventDefault();
+    const dir = k === "ArrowLeft" ? -1 : 1, t0 = V.currentTime;
+    let t1;
+    if (e.shiftKey) t1 = t0 + dir;
+    else { const f = Math.floor(t0 * FPS + 1e-6) + dir; t1 = (f + 0.5) / FPS; }   // 정확히 1프레임 (그 프레임 가운데로)
+    t1 = Math.max(0, Math.min(V.duration || t1, t1));
+    V.currentTime = t1; tick();
+    if (V.paused && !V.muted) SCRUB.play(JID, t0, t1, V.volume);   // 옮긴 구간 소리 들려주기
+  }
+  else if ((k === "+" || k === "=" || e.code === "NumpadAdd") && !e.ctrlKey && !e.metaKey) { e.preventDefault(); zoom(0.66); }
+  else if ((k === "-" || k === "_" || e.code === "NumpadSubtract") && !e.ctrlKey && !e.metaKey) { e.preventDefault(); zoom(1.5); }
   else if (k === "ArrowUp" || k === "ArrowDown") {
     e.preventDefault();
     let i = sel >= 0 ? sel : Math.max(0, idxAt(V.currentTime));
@@ -846,6 +926,7 @@ function pollSubs() {
       return setTimeout(go, 1500);
     }
     polling = false;
+    if (d.fps) FPS = d.fps;
     translated = !!(d.subs && d.subs.translated && d.subs.tr_current); current = !d.subs || !!d.subs.current; edited = !!(d.subs && d.subs.edited);
     savedLang = d.lang || (d.subs && d.subs.lang) || "ja"; $("mLang").value = savedLang;
     $("bMake").textContent = !d.subs || !d.subs.lines ? "이 영상 자막 만들기"
