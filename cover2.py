@@ -17,6 +17,8 @@ PAD_PX = 12         # 추가 여유 (픽셀)
 FEATHER_W = 0.70    # 가장자리 번짐 폭 (타원 짧은 반지름 대비). 새 블러는 크기 제한 없음, 예전 블러는 FEATHER_MAX 까지
                     #  (0.45 → 0.70: 방송본부 프리미어 편집본은 번짐 폭이 우리의 약 1.8배 — ABF-244 0~1분 비교)
 FEATHER_MAX = 150   # 번짐 폭 최대 (픽셀)
+FEATHER_PX = 200    # 번짐 폭 최소 (1080 영상 기준 픽셀, 영상 크기에 비례) — 방송본부 편집본은 블러 크기와 상관없이
+                    #  넓게(작은 블러일수록 오히려 더 넓게) 번짐. 작은 블러가 크기 비례로만 번지면 경계가 또렷하게 보였음
 BLUR_FRAC = 0.30    # 블러 세기 (타원 짧은 지름 대비) — 방송본부 편집본은 '원본을 그대로 가우스 흐림' 세기가 짧은 반지름의 약 0.6배
 HAIR = True         # 음모 찾아서 같이 덮기
 FAST_SAVE = False   # 블러 없는 구간은 원본 그대로 복사(시험): ProRes·DNxHD 원본만
@@ -1061,12 +1063,19 @@ def plan(per, info, n, fw=1920, fh=1080):
     return out, sorted(leak), segtab
 
 
-def ell_reach(e, px=1.0):
+def feather_of(r, fe=1.0, px=1.0, H=1080):
+    """가장자리 번짐 폭(픽셀): 블러 크기 비례와 '영상 크기 기준 최소 폭' 중 큰 것 × 검수에서 고친 배수"""
+    if BLUR_V2:
+        return float(np.clip(max(min(r) * FEATHER_W, FEATHER_PX * H / 1080.0) * fe, 20 * px, 2000 * px))
+    return float(np.clip(min(r) * FEATHER_W * fe, 20 * px, FEATHER_MAX * fe * px))
+
+
+def ell_reach(e, px=1.0, H=1080):
     """블러 하나가 (가장자리 번짐까지) 닿는 범위: (x0, y0, x1, y1)"""
     c, A = np.asarray(e[0], float), np.asarray(e[1], float)
     r, _ = _axes(A)
     fe = float(e[5]) if len(e) > 5 and e[5] else 1.0
-    F = float(np.clip(min(r) * FEATHER_W * fe, 20 * px, 2000 * px)) if BLUR_V2 else float(np.clip(min(r) * FEATHER_W * fe, 20 * px, FEATHER_MAX * fe * px))
+    F = feather_of(r, fe, px, H)
     R = max(r) + F
     return c[0] - R, c[1] - R, c[0] + R, c[1] + R
 
@@ -1101,7 +1110,7 @@ class Painter:
             ws.append(float(e[2]) if len(e) > 2 else 1.0)
             r, _ = _axes(A)
             fe = float(e[5]) if len(e) > 5 and e[5] else 1.0       # 검수 화면에서 고친 가장자리 번짐 (배수)
-            F = float(np.clip(min(r) * FEATHER_W * fe, 20, FEATHER_MAX * fe))
+            F = feather_of(r, fe, 1.0, H)
             boxes.append((c, A, r, F, max(r) + F))
         X0 = int(max(0, min(c[0] - R for c, _, _, _, R in boxes)))
         Y0 = int(max(0, min(c[1] - R for c, _, _, _, R in boxes)))
@@ -1210,7 +1219,7 @@ class Painter:
             r, _ = _axes(A)
             fe = float(e[5]) if len(e) > 5 and e[5] else 1.0
             px = self.px
-            F = float(np.clip(min(r) * FEATHER_W * fe, 20 * px, 2000 * px)) if BLUR_V2 else float(np.clip(min(r) * FEATHER_W * fe, 20 * px, FEATHER_MAX * fe * px))
+            F = feather_of(r, fe, px, H)
             boxes.append((c, A, r, F, max(r) + F))
         X0 = int(max(0, min(c[0] - R for c, _, _, _, R in boxes)))
         Y0 = int(max(0, min(c[1] - R for c, _, _, _, R in boxes)))

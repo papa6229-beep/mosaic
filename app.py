@@ -1010,7 +1010,7 @@ def _ovl_paint_worker(src, parts, count, W, H, fps, params, mi, gpu, counter, q)
             xs, ys = [], []
             for k in range(ps - w0, ps - w0 + pc):
                 for e in (ells[k] if k < len(ells) else []):
-                    a, b_, c, d = cover2.ell_reach(e)
+                    a, b_, c, d = cover2.ell_reach(e, H=H)
                     xs += [a, c]; ys += [b_, d]
             box = None
             if xs:
@@ -1254,7 +1254,7 @@ def render(src, boxes_json, dst, job, n, times=None):
             ex = None
     sc = _scan_scale(W, H) if cover2.FAST_SCAN else 1.0
     K = _mem_workers(_cpu_workers(n, 12), int(W / sc), int(H / sc))   # 훑기는 CPU 계산만 하는 단계라 일꾼을 12개까지 (낮은 우선순위라 다른 일은 계속 됨)
-    params = {k: getattr(cover2, k) for k in ("SCALE", "BLUR_FRAC", "FEATHER_W", "HAIR", "HAIR_REACH", "FAST_SCAN", "FAST_SAVE")}
+    params = {k: getattr(cover2, k) for k in ("SCALE", "BLUR_FRAC", "FEATHER_W", "FEATHER_PX", "HAIR", "HAIR_REACH", "FAST_SCAN", "FAST_SAVE")}
     d = os.path.dirname(dst)
     sparams = dict(params, _ana=_ana_info(d, n))
 
@@ -1294,7 +1294,7 @@ def render(src, boxes_json, dst, job, n, times=None):
         pass
 
     # 검수 화면에서 다시 쓸 수 있게 저장
-    params_save = {k: getattr(cover2, k) for k in ("SCALE", "BLUR_FRAC", "FEATHER_W", "HAIR", "HAIR_REACH", "FEATHER_MAX", "FILL_KEEP", "FAST_SAVE")}
+    params_save = {k: getattr(cover2, k) for k in ("SCALE", "BLUR_FRAC", "FEATHER_W", "FEATHER_PX", "HAIR", "HAIR_REACH", "FEATHER_MAX", "FILL_KEEP", "FAST_SAVE")}
     try:
         json.dump(segtab, open(os.path.join(d, "segments.json"), "w"))
         json.dump(polys, open(os.path.join(d, "polys.json"), "w"), separators=(",", ":"))
@@ -1458,9 +1458,9 @@ def paint_save(src, ells, polys, dst, job, n, W, H, fps, params, p0=77, p1=99, t
     stream = STREAM_MUX and (info.get("codec") or "").lower() in ("h264", "hevc") and any(e in enc for e in ("h264_nvenc", "hevc_nvenc", "libx264", "libx265", "h264", "hevc")) \
         and os.path.splitext(out_main)[1].lower() in (".mp4", ".m4v", ".mov")
     paths = [os.path.join(pd, f"part{k:05d}" + (".ts" if stream else ".nut")) for k in range(len(bounds))]
-    pk = {k: params.get(k) for k in ("SCALE", "BLUR_FRAC", "FEATHER_W", "HAIR", "HAIR_REACH")}   # 그리기에 쓰는 설정 (처음 만들 때와 수정본에서 같은 것만)
+    pk = {k: params.get(k) for k in ("SCALE", "BLUR_FRAC", "FEATHER_W", "FEATHER_PX", "HAIR", "HAIR_REACH")}   # 그리기에 쓰는 설정 (처음 만들 때와 수정본에서 같은 것만)
     import cover2
-    sig = json.dumps([re.sub(r" \(.*\)$", "", desc), enc, pk, W, H, n, PART, WARMUP, cover2.BLUR_V2, getattr(cover2, 'BLUR_V3', False), cover2.FEATHER_W, stream, D], default=str)   # 블러 방식이 바뀌면 예전 조각을 다시 쓰지 않음
+    sig = json.dumps([re.sub(r" \(.*\)$", "", desc), enc, pk, W, H, n, PART, WARMUP, cover2.BLUR_V2, getattr(cover2, 'BLUR_V3', False), cover2.FEATHER_W, getattr(cover2, "FEATHER_PX", 0), stream, D], default=str)   # 블러 방식이 바뀌면 예전 조각을 다시 쓰지 않음
 
     def _j(o):
         return o.tolist() if hasattr(o, "tolist") else str(o)
@@ -1693,7 +1693,8 @@ def run_job(jid, src, params):
             import cover2
             cover2.SIZE_K = float(params.get("scale", cover2.SIZE_K))
             cover2.BLUR_FRAC = float(params.get("blur", cover2.BLUR_FRAC))
-            cover2.FEATHER_W = float(params.get("feather", cover2.FEATHER_W))
+            cover2.FEATHER_W = float(params.get("feather", 0.7))
+            cover2.FEATHER_PX = 200 * cover2.FEATHER_W / 0.7       # 첫 화면 '번짐 폭' 막대가 최소 폭도 같이 키우고 줄임
             cover2.HAIR = params.get("hair", "1") == "1"
             cover2.FAST_SCAN = params.get("fast", "0") == "1"
             cover2.FAST_SAVE = params.get("copy", "0") == "1"
@@ -3103,7 +3104,7 @@ def review_frame(jid, f):
     ells = (request.get_json(silent=True) or {}).get("ells", [])
     with c["lock"]:
         for k, v in r.get("params", {}).items():
-            if k in ("BLUR_FRAC", "FEATHER_W", "FEATHER_MAX", "FILL_KEEP"):
+            if k in ("BLUR_FRAC", "FEATHER_W", "FEATHER_PX", "FEATHER_MAX", "FILL_KEEP"):
                 setattr(cover2, k, v)
         W, H = r["W"], r["H"]
         if "info" not in c:                           # 저장 때와 똑같이: 원본 형식(YUV) 그대로 풀어서 같은 함수로 블러를 칠함

@@ -441,7 +441,7 @@ function draw() {
     mctx.clearRect(0, 0, sw, sh);
     for (const e of one) {
       const a = axesOf(e.A);
-      const fe = e.fe ?? 1, F = Math.min(Math.max(a.ry * (M.params.FEATHER_W ?? 0.6) * fe, 20), 2000);   // 생성기와 같은 번짐 폭 (크기 제한 없음)
+      const fe = e.fe ?? 1, F = Math.min(Math.max(Math.max(a.ry * (M.params.FEATHER_W ?? 0.7), (M.params.FEATHER_PX ?? 200) * M.H / 1080) * fe, 20), 2000);   // 생성기와 같은 번짐 폭 (크기 비례 / 영상 크기 기준 최소 폭 중 큰 것)
       const outer = 1 + F / Math.sqrt(a.rx * a.ry);
       mctx.save(); mctx.translate(e.cx * k, e.cy * k); mctx.rotate(a.ang); mctx.scale(a.rx * k, a.ry * k);
       const g = mctx.createRadialGradient(0, 0, 0, 0, 0, outer);
