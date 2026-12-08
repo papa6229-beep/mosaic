@@ -128,7 +128,7 @@
       <div class="muted">여러 개를 고른 상태예요. <b>Del</b> 삭제 · <b>Ctrl+휠</b>/아래 막대 흐림 세기 · <b>[ ]</b> 시작/끝 맞추기 · 안쪽 끌기 이동이 고른 블러 모두에 적용돼요.</div>
       <div class="row"><button id="bMerge" class="main" title="고른 블러를 하나로 합쳐요. 각자의 움직임은 그대로 이어져요 (G)">블러 합치기 (G)</button><button id="bDelM" class="danger">모두 삭제 (Del)</button></div>
       <div class="row"><label>흐림 세기</label><input type="range" id="iBlurM" min="0.5" max="3" step="0.05"><span id="blurMV" class="muted"></span></div>
-      <div class="row"><label>가장자리 번짐</label><input type="range" id="iFeaM" min="0.3" max="3" step="0.05"><span id="feaMV" class="muted"></span></div>
+      <div class="row"><label>가장자리 번짐</label><input type="range" id="iFeaM" min="0.6" max="3" step="0.05"><span id="feaMV" class="muted"></span></div>
       <hr>
     </div>
     <div id="selBox" style="display:none">
@@ -139,7 +139,7 @@
       <div class="row"><span class="muted" id="keyInfo"></span></div>
       <div class="row"><button id="bKeyDel" title="지금 프레임의 키프레임 지우기 (K)">◆ 이 프레임 키 지우기</button><button id="bKeyAll">키프레임 모두 지우기</button></div>
       <div class="row"><label>흐림 세기</label><input type="range" id="iBlur" min="0.5" max="3" step="0.05"><span id="blurV" class="muted"></span></div>
-      <div class="row" title="블러 끝으로 갈수록 투명해지는 폭. 키우면 더 넓게 천천히, 줄이면 경계가 또렷해져요"><label>가장자리 번짐</label><input type="range" id="iFea" min="0.3" max="3" step="0.05"><span id="feaV" class="muted"></span></div>
+      <div class="row" title="블러 끝으로 갈수록 투명해지는 폭. 키우면 더 넓게 천천히, 줄이면 조금 좁게 (방송본부처럼 경계가 안 보이는 범위 안에서)"><label>가장자리 번짐</label><input type="range" id="iFea" min="0.6" max="3" step="0.05"><span id="feaV" class="muted"></span></div>
       <div class="row"><button id="bPin" title="지금 프레임부터 이 블러 구간 끝까지 가운데 위치를 지금 자리에 고정 (크기·회전은 그대로 바꿀 수 있어요). 처음부터 고정하려면 Home으로 시작에 간 뒤 누르기. 다시 누르면 풀림 (L)">📌 위치 고정 (L)</button></div>
       <div class="row"><label>전체 크기</label><button id="bWholeDn" title="이 블러의 모든 프레임을 한 번에 10% 작게">－10%</button><button id="bWholeUp" title="이 블러의 모든 프레임을 한 번에 10% 크게">＋10%</button></div>
       <div class="row"><button id="bReset">이 블러 원래대로</button><button id="bDel" class="danger">이 블러 삭제 (Del)</button></div>

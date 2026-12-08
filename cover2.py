@@ -14,9 +14,10 @@ import cv2
 # ---------- 조절 값 ----------
 SCALE = 1.15        # 감싸는 타원을 이만큼 키움
 PAD_PX = 12         # 추가 여유 (픽셀)
-FEATHER_W = 0.45    # 가장자리 번짐 폭 (타원 짧은 반지름 대비). 새 블러는 크기 제한 없음, 예전 블러는 FEATHER_MAX 까지
+FEATHER_W = 0.70    # 가장자리 번짐 폭 (타원 짧은 반지름 대비). 새 블러는 크기 제한 없음, 예전 블러는 FEATHER_MAX 까지
+                    #  (0.45 → 0.70: 방송본부 프리미어 편집본은 번짐 폭이 우리의 약 1.8배 — ABF-244 0~1분 비교)
 FEATHER_MAX = 150   # 번짐 폭 최대 (픽셀)
-BLUR_FRAC = 0.20    # 블러 세기 (타원 짧은 지름 대비)
+BLUR_FRAC = 0.30    # 블러 세기 (타원 짧은 지름 대비) — 방송본부 편집본은 '원본을 그대로 가우스 흐림' 세기가 짧은 반지름의 약 0.6배
 HAIR = True         # 음모 찾아서 같이 덮기
 FAST_SAVE = False   # 블러 없는 구간은 원본 그대로 복사(시험): ProRes·DNxHD 원본만
 FAST_SCAN = False   # 빠른 훑기(시험): 4K 등 큰 영상은 1080p 크기로 줄여 훑고, 털 판단 통계(중간값 등)는 그래픽카드로
@@ -43,6 +44,7 @@ OVER_RATIO = 2.2    # 타원이 필요한 크기의 이 배를 넘는 상태가
 OVER_AFTER = 30     # 이 프레임 수(1초) 넘게 이어지면 새 키프레임으로 줄임
 FILL_RES = 120      # 블러 재료 계산 크기
 FILL_KEEP = 0.65    # 블러 속 이전 프레임 비율 (클수록 속 색이 천천히 바뀜)
+BLUR_V3 = True      # 방송본부식 블러: 원본을 그대로 가우스로 흐림 (속 형태·명암이 흐릿하게 비침). 메우는 건 원본 모자이크 자리만
 BLUR_V2 = True      # 새 블러 (방송본부 편집본처럼): 가장자리로 갈수록 '점점 흐려지게'(흐린 그림을 겹치지 않음) + 넓은 번짐 + 블러 속에 바깥 어두움이 덜 묻어남
 CUT_DIFF = 28       # 화면 전환 판단 (작은 화면 밝기 차이)
 
@@ -367,6 +369,18 @@ def fill_small(small, nd, cv_, sigma, f):
     else:
         small = cv2.GaussianBlur(small, (k, k), s2)
     return small
+
+
+def fill_small_v3(small, nd, s2):
+    """방송본부식 블러 재료: 원본 모자이크 자리만 주변 피부로 메운 뒤, 전체를 그냥 가우스로 흐림
+    (예전 방식은 타원 안쪽 색 위주로 평균을 내서 속이 단색처럼 뭉개졌음 — 방송본부 편집본은 형태·명암이 흐릿하게 비침)"""
+    img = small.astype(np.float32)
+    if nd.any():
+        msk = cv2.dilate(nd, np.ones((5, 5), np.uint8))
+        inp = cv2.inpaint(small, msk, 3, cv2.INPAINT_TELEA).astype(np.float32)
+        ms = cv2.GaussianBlur(msk.astype(np.float32) / 255, (0, 0), 2.0)[..., None]
+        img = img + (inp - img) * ms
+    return cv2.GaussianBlur(img, (0, 0), max(0.8, s2))
 
 
 def fill_small_v2(small, nd, alpha_s, sigma, f):
@@ -1232,22 +1246,41 @@ class Painter:
             self.alpha_c = self.alpha if (sx, sy) == (1, 1) else cv2.resize(a_, (wc, hc), interpolation=cv2.INTER_LINEAR)
             self.alpha_s = cv2.resize(a_, (sw, sh), interpolation=cv2.INTER_AREA)
         alpha, alpha_c = self.alpha, self.alpha_c
-        # 원본 블러 영역을 바로 작은 크기로 (Y·U·V 각각 줄인 뒤 BGR로)
-        Ys = cv2.resize(yf.Y[Y0:Y1, X0:X1].astype(np.float32), (sw, sh), interpolation=cv2.INTER_AREA)
-        Us = cv2.resize(yf.U[Y0 // sy:Y0 // sy + hc, X0 // sx:X0 // sx + wc].astype(np.float32), (sw, sh), interpolation=cv2.INTER_AREA)
-        Vs = cv2.resize(yf.V[Y0 // sy:Y0 // sy + hc, X0 // sx:X0 // sx + wc].astype(np.float32), (sw, sh), interpolation=cv2.INTER_AREA)
         fwd, back = yf._mats()
-        small = np.clip(cv2.transform(cv2.merge([Ys, Us, Vs]), back) + 0.5, 0, 255).astype(np.uint8)
-        nd = np.zeros((sh, sw), np.uint8)
-        for p in polys:
-            if p is not None and len(p) >= 3:
-                pp = (np.asarray(p, np.float32) - (X0, Y0)) * (sw / w, sh / h)
-                cv2.fillPoly(nd, [np.round(pp).astype(np.int32)], 255)
-        cv_ = self.alpha_s > 0.05
+
+        def small_bgr(A0, B0, A1, B1, ow, oh):        # 원본 영역을 바로 작은 크기로 (Y·U·V 각각 줄인 뒤 BGR로)
+            Ys = cv2.resize(yf.Y[B0:B1, A0:A1].astype(np.float32), (ow, oh), interpolation=cv2.INTER_AREA)
+            Us = cv2.resize(yf.U[B0 // sy:B1 // sy, A0 // sx:A1 // sx].astype(np.float32), (ow, oh), interpolation=cv2.INTER_AREA)
+            Vs = cv2.resize(yf.V[B0 // sy:B1 // sy, A0 // sx:A1 // sx].astype(np.float32), (ow, oh), interpolation=cv2.INTER_AREA)
+            return np.clip(cv2.transform(cv2.merge([Ys, Us, Vs]), back) + 0.5, 0, 255).astype(np.uint8)
+
+        def nd_of(A0, B0, ww, hh, ow, oh):             # 원본 모자이크 자리 (작은 크기 좌표)
+            m_ = np.zeros((oh, ow), np.uint8)
+            for p in polys:
+                if p is not None and len(p) >= 3:
+                    pp = (np.asarray(p, np.float32) - (A0, B0)) * (ow / ww, oh / hh)
+                    cv2.fillPoly(m_, [np.round(pp).astype(np.int32)], 255)
+            return m_
         minr = min(min(r) for _, _, r, _, _ in boxes)
         kmax = max([float(e[4]) if len(e) > 4 and e[4] else 1.0 for e in ells] or [1.0])
         sig = max(15.0 * self.px, 2 * minr * BLUR_FRAC) * kmax
-        soft = (fill_small_v2(small, nd, self.alpha_s, sig, f) if BLUR_V2 else fill_small(small, nd, cv_, sig, f)).astype(np.float32)
+        if BLUR_V3:
+            # 블러 영역 바깥까지 넉넉히 가져와서 흐림 (영역 끝에서 바깥 색이 끊겨 반복되지 않게) → 블러 영역만 잘라 씀
+            pad = int(min(2.5 * sig, 2 * max(w, h)))
+            S0x, S0y, S1x, S1y = yf.align(max(0, X0 - pad), max(0, Y0 - pad), min(W, X1 + pad), min(H, Y1 + pad))
+            Sw, Sh = S1x - S0x, S1y - S0y
+            gx, gy = w / sw, h / sh                    # 작은 크기 1칸 = 원본 몇 픽셀
+            ssw, ssh = max(8, int(round(Sw / gx))), max(8, int(round(Sh / gy)))
+            src = small_bgr(S0x, S0y, S1x, S1y, ssw, ssh)
+            big = fill_small_v3(src, nd_of(S0x, S0y, Sw, Sh, ssw, ssh), sig / ((Sw / ssw + Sh / ssh) / 2))
+            ux, uy = Sw / ssw, Sh / ssh
+            Mx = np.float32([[gx / ux, 0, (X0 - S0x + 0.5 * gx) / ux - 0.5], [0, gy / uy, (Y0 - S0y + 0.5 * gy) / uy - 0.5]])
+            soft = cv2.warpAffine(big, Mx, (sw, sh), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE).astype(np.float32)
+        else:
+            small = small_bgr(X0, Y0, X1, Y1, sw, sh)
+            nd = nd_of(X0, Y0, w, h, sw, sh)
+            cv_ = self.alpha_s > 0.05
+            soft = (fill_small_v2(small, nd, self.alpha_s, sig, f) if BLUR_V2 else fill_small(small, nd, cv_, sig, f)).astype(np.float32)
         fs = getattr(self, "fill_s", None)
         if fs is not None:                           # 블러 속은 이전 프레임과 섞어 천천히만 바뀜 (작은 크기에서, 위치를 맞춰서)
             (pX0, pY0, pw, ph), ps = fs
