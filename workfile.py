@@ -53,7 +53,9 @@ def parts_here(d):
     if s:
         try:
             sj = json.loads(s.decode("utf-8"))
-            out["subs"] = _h([[l.get("start"), l.get("end"), l.get("src"), l.get("ko"), l.get("del")] for l in sj.get("lines", [])])
+            ls = [[l.get("start"), l.get("end"), l.get("src"), l.get("ko"), l.get("del")] for l in sj.get("lines", [])]
+            mk = [[m.get("t"), m.get("memo")] for m in sj.get("markers") or []]
+            out["subs"] = _h(ls, mk) if mk else _h(ls)       # 마커가 있으면 마커 바뀐 것도 '다른 작업'으로 봄
         except Exception:
             out["subs"] = _h(s)
     c = _cut_of(ed)

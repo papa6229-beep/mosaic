@@ -81,6 +81,13 @@
   .bar{height:8px;background:var(--line);border-radius:6px;overflow:hidden;margin:8px 0}
   .bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .3s}
   kbd{font:600 13px/1 inherit;font-family:inherit;color:var(--ink);background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-bottom-width:2px;border-radius:4px;padding:2px 5px}
+  .ln.hit{box-shadow:inset 4px 0 0 #facc15}
+  .ln.hit.sel{box-shadow:inset 4px 0 0 #facc15,0 0 0 1px var(--sel) inset}
+  #findBox input[type=text]{flex:1;min-width:120px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:5px 8px;font:inherit;font-size:15px}
+  #mkList .mkr{display:flex;align-items:center;gap:6px;margin:4px 0}
+  #mkList .mkr.on{background:rgba(74,222,128,.08);border-radius:6px}
+  #mkList input{flex:1;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font:inherit;font-size:14px}
+  #mkList .by{font-size:12px;color:var(--sub);white-space:nowrap}
   .keys{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font-size:14px;color:var(--sub);align-items:center}
 </style>
 </head>
@@ -111,7 +118,7 @@
     <div class="sec">글꼴</div>
     <div class="r"><input type="text" id="sFontQ" placeholder="글꼴 이름으로 찾기 (이 PC에 깔린 글꼴 전부)"></div>
     <div class="r"><select id="sFont" size="6" style="height:132px"></select></div>
-    <div class="r"><label>글자 크기</label><input type="range" id="sSize" min="0.025" max="0.1" step="0.001"><span id="vSize"></span></div>
+    <div class="r"><label>글자 크기</label><input type="range" id="sSize" min="0.01" max="0.2" step="0.0005"><input type="number" id="sSizeN" min="8" max="400" step="1" style="width:64px" title="영상에 들어가는 글자 크기 (영상 크기 기준 숫자)"></div>
     <div class="r"><label>높이 (아래에서)</label><input type="range" id="sBottom" min="0.02" max="0.4" step="0.002"><span id="vBottom"></span></div>
     <div class="r"><label>줄 간격</label><input type="range" id="sGap" min="1" max="2" step="0.02"><span id="vGap"></span></div>
     <div class="sec">글자 색</div>
@@ -151,7 +158,12 @@
     </div>
     <div class="tlbar"><span>소리·자막</span><button id="zOut" title="더 넓게 보기 (- 키)">－</button><button id="zIn" title="더 자세히 보기 (+ 키)">＋</button><span id="zSpan"></span>
       <span style="flex:1"></span><span class="gapc" id="gapN"></span><button id="bGap" title="소리는 있는데 자막이 없는 다음 곳으로 (G)">다음 빈 곳 ▶ (G)</button><button id="bChk" title="'확인 필요' 표시가 붙은 다음 줄로 (C)">다음 확인 필요 ▶ (C)</button></div>
-    <canvas id="tlc" title="위: 전체 · 아래: 지금 위치 앞뒤 (소리 크기 + 자막). 빨간 곳 = 소리는 있는데 자막이 없는 곳. 누른 채 좌우로 끌면 영상 위치가 따라감 (누르기만 하면 안 옮겨짐), + - 키로 자세히/넓게"></canvas>
+    <canvas id="tlc" title="위: 시간 눈금 · 아래: 소리 크기 + 자막. 빨간 곳 = 소리는 있는데 자막이 없는 곳. 누른 채 좌우로 끌면 영상 위치가 따라감 (누르기만 하면 안 옮겨짐) · 마우스 휠 = 앞뒤 보기 (영상 위치는 그대로) · + - 키로 자세히/넓게 · 초록 깃발 = 마커"></canvas>
+
+    <div class="box" id="mkBox">
+      <h2 style="display:flex;align-items:center;gap:8px">마커 · 의견 <span class="muted" style="font-weight:400">같이 작업하는 사람끼리 보여요 (작업 파일에 같이 저장)</span><span style="flex:1"></span><button class="sm" id="bMk" title="지금 위치에 마커 (3)">＋ 지금 위치에 마커 (3)</button></h2>
+      <div id="mkList"></div>
+    </div>
 
     <div class="box" id="makeBox" style="display:none">
       <h2>자막 만들기</h2>
@@ -180,12 +192,15 @@
       <div class="keys">
         <span><kbd>Space</kbd></span><span>재생 / 멈춤 (글 쓰는 중엔 <kbd>Ctrl</kbd>+<kbd>Space</kbd>)</span>
         <span><kbd>← →</kbd></span><span>1프레임 이동 (옮긴 만큼 소리가 들려요) · <kbd>Shift</kbd>와 같이 1초</span>
-        <span><kbd>+</kbd> <kbd>-</kbd></span><span>소리·자막 막대 자세히 / 넓게</span>
-        <span><kbd>↑ ↓</kbd></span><span>이전 / 다음 줄 고르고 그 위치로 (줄을 마우스로 누르면 고르기만 하고 영상은 안 옮겨요)</span>
+        <span><kbd>+</kbd> <kbd>-</kbd></span><span>소리·자막 막대 자세히 / 넓게 (위 시간 눈금도 같이)</span>
+        <span>마우스 휠</span><span>소리·자막 막대 앞뒤 보기 (영상 위치는 그대로, 재생 중에도 돼요)</span>
+        <span><kbd>↑ ↓</kbd></span><span>이전 / 다음 줄 고르고 그 장면으로 (오른쪽 줄을 마우스로 눌러도 그 장면으로 가요)</span>
         <span><kbd>[</kbd> <kbd>]</kbd></span><span>고른 줄의 시작 / 끝을 지금 위치로</span>
-        <span><kbd>Enter</kbd></span><span>고른 줄 한국어 고치기</span>
+        <span><kbd>Enter</kbd></span><span>고른 줄 한국어 고치기 (줄의 글을 눌러도 돼요)</span>
         <span><kbd>R</kbd></span><span>고른 줄 처음부터 다시 듣기</span>
-        <span><kbd>Ins</kbd></span><span>지금 위치에 새 줄</span>
+        <span><kbd>1</kbd></span><span>지금 위치에 새 줄</span>
+        <span><kbd>3</kbd></span><span>지금 위치에 마커 (의견 남기기)</span>
+        <span><kbd>Ctrl</kbd>+<kbd>F</kbd></span><span>자막 단어 찾기 · 한꺼번에 바꾸기</span>
         <span><kbd>Del</kbd></span><span>고른 줄 삭제</span>
         <span><kbd>Ctrl</kbd>+<kbd>Z</kbd></span><span>되돌리기</span>
       </div>
@@ -194,11 +209,16 @@
 
   <div id="right">
     <div class="ctl" style="margin:0 0 6px">
-      <button id="bAdd" title="지금 위치에 새 자막 줄 (Ins)">＋ 지금 위치에 줄 추가</button>
+      <button id="bAdd" title="지금 위치에 새 자막 줄 (1)">＋ 지금 위치에 줄 추가 (1)</button>
       <button id="bSplit" title="고른 줄을 지금 위치에서 둘로 나눠요">✂ 지금 위치에서 나누기</button>
       <button id="bMerge" title="고른 줄과 다음 줄을 하나로 합쳐요">⇣ 다음 줄과 합치기</button>
+      <button id="bFind" title="자막 단어 찾기 · 한꺼번에 바꾸기 (Ctrl+F)">🔍 찾기·바꾸기</button>
       <label class="muted"><input type="checkbox" id="follow" checked> 재생 따라 목록 이동</label>
       <span class="muted" id="cnt" style="margin-left:auto"></span>
+    </div>
+    <div class="box" id="findBox" style="display:none;margin:0 0 6px">
+      <div class="ctl" style="margin:0"><input type="text" id="fQ" placeholder="찾을 말 (한국어 자막)"><button class="sm" id="fPrev" title="앞 줄">◀</button><button class="sm" id="fNext" title="다음 줄 (Enter)">▶</button><span class="muted" id="fCnt"></span></div>
+      <div class="ctl"><input type="text" id="fR" placeholder="바꿀 말"><button class="sm" id="fOne" title="고른 줄에서만 바꾸고 다음 줄로">이 줄 바꾸기</button><button class="sm main" id="fAll">모두 바꾸기</button><button class="sm" id="fClose">닫기</button></div>
     </div>
     <div id="list"></div>
   </div>
@@ -210,6 +230,8 @@ let PW = null;   // 떼어낸 영상 화면 창
 const V = $("v"), CAP = $("cap"), BADGE = $("vBadge");   // 영상 화면을 다른 창으로 떼어내도 그대로 찾도록 미리 잡아 둠
 let L = [];            // 자막 줄 [{start,end,src,lang,ko}]
 let sel = -1, nowIdx = -1, showKo = true, saveT = null, hist = [];
+let MK = [], mkSel = -1;   // 마커 [{t, memo, by}] — 같이 작업하는 사람끼리 의견 (subs.json 에 같이 저장 → 작업 파일로 주고받음)
+let VIEWA = null, viewIn = false;   // 마우스 휠로 옮긴 '보는 범위' 시작 (null = 진행바 따라감)
 
 $("toBlur").href = `/review/${JID}`;
 $("dlKo").href = `/review/${JID}/subs.srt?field=ko`;
@@ -252,7 +274,7 @@ function fillStyle() {
   $("sShA").value = S.shadow_alpha; $("sShD").value = S.shadow_dist; $("sShB").value = S.shadow_blur;
   $("sBox").checked = !!S.box; $("sBoxC").value = S.box_color; $("sBoxA").value = S.box_alpha; $("sPad").value = S.box_pad; $("sRound").value = S.box_round;
   $("sNarA").value = S.nar_box_alpha;
-  $("vSize").textContent = (S.size * 100).toFixed(1) + "%"; $("vBottom").textContent = (S.bottom * 100).toFixed(1) + "%"; $("vGap").textContent = (+S.line_gap).toFixed(2);
+  if (document.activeElement !== $("sSizeN")) $("sSizeN").value = Math.round(S.size * (V.videoHeight || 1080)); $("vBottom").textContent = (S.bottom * 100).toFixed(1) + "%"; $("vGap").textContent = (+S.line_gap).toFixed(2);
   $("vOutW").textContent = pct(S.outline_w); $("vShA").textContent = pct(S.shadow_alpha); $("vShD").textContent = pct(S.shadow_dist); $("vShB").textContent = pct(S.shadow_blur);
   $("vBoxA").textContent = pct(S.box_alpha); $("vPad").textContent = pct(S.box_pad); $("vRound").textContent = pct(S.box_round); $("vNarA").textContent = pct(S.nar_box_alpha);
   $("sFill").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.f === (S.fill || "solid")));
@@ -294,6 +316,11 @@ fetch("/sub-style").then(r => r.json()).then(d => {
 ["sSize", "sBottom", "sGap", "sColor", "sColor2", "sOutline", "sOutW", "sShadow", "sShC", "sShA", "sShD", "sShB", "sBox", "sBoxC", "sBoxA", "sPad", "sRound", "sNarA"]
   .forEach(id => $(id).addEventListener("input", styleChanged));
 $("sFont").addEventListener("change", styleChanged);
+$("sSizeN").addEventListener("input", () => {            // 글자 크기를 숫자로 (영상 높이 기준 글자 크기 = 영상에 입힐 때와 같은 숫자)
+  const n = +$("sSizeN").value; if (!(n >= 8)) return;
+  $("sSize").value = Math.max(0.01, Math.min(0.2, n / (V.videoHeight || 1080))); styleChanged();
+});
+$("sSize").addEventListener("input", () => { $("sSizeN").value = Math.round(+$("sSize").value * (V.videoHeight || 1080)); });
 $("sFontQ").addEventListener("input", fontOptions);
 $("sFill").querySelectorAll("button").forEach(b => b.onclick = () => { fillSel = b.dataset.f; styleChanged(); });
 $("sTarget").querySelectorAll("button").forEach(b => b.onclick = () => { STT = b.dataset.t; fillStyle(); showCap(true); });
@@ -315,7 +342,7 @@ $("bRetr").onclick = () => {
 $("bBurn").onclick = () => {
   if (!confirm("지금 자막을 영상에 입혀서 저장할까요?\n(블러 작업이면 검수한 블러도 같이 한 번에 저장해요. 원본 영상은 그대로 남아요)")) return;
   clearTimeout(saveT);
-  fetch(`/review/${JID}/subs`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lines: L }) })
+  fetch(`/review/${JID}/subs`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lines: L, markers: MK }) })
     .then(() => fetch(`/review/${JID}/subs/burn`, { method: "POST" })).then(r => r.json()).then(r => {
       if (r.error) return msg(r.error, "bad");
       $("bBurn").disabled = true; $("dlBurn").style.display = "none";
@@ -348,13 +375,13 @@ function undo() {
 function save() {
   clearTimeout(saveT);
   msg("저장 중…");
-  saveT = setTimeout(() => fetch(`/review/${JID}/subs`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lines: L }) })
-    .then(r => r.json()).then(r => r.error ? msg("저장 실패: " + r.error, "bad") : msg("저장됨", "ok"))
+  saveT = setTimeout(() => fetch(`/review/${JID}/subs`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lines: L, markers: MK }) })
+    .then(r => r.json()).then(r => { if (r.error) return msg("저장 실패: " + r.error, "bad"); if (r.by) { let ch = false; MK.forEach(m => { if (!m.by) { m.by = r.by; ch = true; } }); if (ch) renderMk(); } msg("저장됨", "ok"); })
     .catch(() => msg("저장 실패 (프로그램이 꺼졌는지 확인)", "bad")), 600);
 }
 $("bWf").onclick = () => {               // 작업 파일 저장 (팀끼리 주고받기): 지금 고친 자막을 먼저 저장하고
   clearTimeout(saveT); msg("작업 파일 저장 중…");
-  (L.length ? fetch(`/review/${JID}/subs`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lines: L }) }) : Promise.resolve())
+  (L.length ? fetch(`/review/${JID}/subs`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lines: L, markers: MK }) }) : Promise.resolve())
     .then(() => fetch(`/workfile/${JID}/save`, { method: "POST" })).then(r => r.json()).then(r => {
       if (r.error) throw r.error;
       if (r.saved) return msg(`작업 파일 저장했어요 (${r.parts.join(" · ")}) → ${r.saved}`, "ok");
@@ -390,14 +417,14 @@ function rowHTML(l, i) {
 function render() {
   $("list").innerHTML = L.map(rowHTML).join("") || `<div class="muted" style="padding:12px">자막 줄이 없어요.</div>`;
   $("cnt").textContent = `${L.length}줄`;
-  drawTL(); showCap();
+  markHits(); drawTL(); showCap();
 }
 function rowEl(i) { return $("list").querySelector(`.ln[data-i="${i}"]`); }
 function setSel(i, seek) {
   if (i < 0 || i >= L.length) return;
   const o = rowEl(sel); if (o) o.classList.remove("sel");
   sel = i; const r = rowEl(i); if (r) { r.classList.add("sel"); r.scrollIntoView({ block: "nearest" }); }
-  if (seek) { V.currentTime = L[i].start + 0.001; tick(); }
+  if (seek) { VIEWA = null; V.currentTime = L[i].start + 0.001; tick(); }
   drawTL();
   if (STT === "line" && $("styleBox").style.display === "block") { fillStyle(); showCap(true); }
 }
@@ -416,7 +443,7 @@ $("list").addEventListener("click", e => {
   if (a === "st") {                                   // 이 줄만 꾸미기: 자막 모양 칸을 '고른 줄만'으로 열기
     setSel(i, true); STT = "line"; $("styleBox").style.display = "block"; fillStyle(); showCap(true); return; }
   if (a === "n") { snap(); L[i].nar = !L[i].nar; e.target.classList.toggle("on", !!L[i].nar); save(); showCap(true); return; }
-  if (i !== sel) setSel(i, false);                   // 줄을 눌러도 고르기만 하고 영상은 안 옮김 (방송본부 자막팀 요청)
+  if (i !== sel) setSel(i, true);                    // 오른쪽 줄을 누르면 그 장면으로 (방송본부 자막팀 요청)
 });
 let srcBefore = null;
 $("list").addEventListener("focusin", e => { if (e.target.classList && e.target.classList.contains("src")) srcBefore = e.target.innerText; });
@@ -434,7 +461,7 @@ $("list").addEventListener("focusout", e => {
       snap(); l.ko = r.ko; render(); save(); msg(`${i + 1}번 줄: 고친 일본어로 다시 번역했어요 (되돌리기: Ctrl+Z)`, "ok");
     }).catch(() => msg("번역 실패", "bad"));
 });
-$("list").addEventListener("focusin", e => { const r = e.target.closest(".ln"); if (r && +r.dataset.i !== sel) setSel(+r.dataset.i, false); });
+$("list").addEventListener("focusin", e => { const r = e.target.closest(".ln"); if (r && +r.dataset.i !== sel) setSel(+r.dataset.i, e.target.tagName !== "BUTTON"); });
 let typingSnap = false;
 $("list").addEventListener("input", e => {
   const r = e.target.closest(".ln"); if (!r) return; const i = +r.dataset.i;
@@ -465,7 +492,8 @@ $("bAdd").onclick = () => {
   const end = Math.min(t + 2, nx ? nx.start : t + 2);
   L.push({ start: +t.toFixed(2), end: +Math.max(end, t + 0.5).toFixed(2), src: "", lang: L[0]?.lang || "ja", ko: "" });
   sortL(); sel = L.findIndex(l => Math.abs(l.start - +t.toFixed(2)) < 0.005 && !l.ko && !l.src);
-  render(); save(); const r = rowEl(sel); if (r) { r.scrollIntoView({ block: "center" }); r.querySelector("textarea").focus(); }
+  render(); save(); const r = rowEl(sel); if (r) r.scrollIntoView({ block: "center" });   // 글 칸으로는 안 넘어감 — 고칠 땐 그 줄 글을 누르거나 Enter
+  msg(`${sel + 1}번 줄 추가 — 글은 그 줄을 눌러서 적어 주세요 (Enter)`, "ok");
 };
 $("bSplit").onclick = () => {
   const l = L[sel], t = V.currentTime;
@@ -552,14 +580,21 @@ function showCap() {
     if (r) { r.classList.add("now"); if (!V.paused && $("follow").checked && !$("list").contains(document.activeElement)) r.scrollIntoView({ block: "center" }); }
   }
 }
-function tick() { $("tc").textContent = fmt(V.currentTime); showCap(); drawTL(); }
+function tick() {
+  if (VIEWA != null && !V.paused) {                   // 휠로 옮겨 본 범위 안으로 진행바가 들어왔다가 오른쪽으로 나가면 다시 진행바를 따라감
+    const t = V.currentTime, inside = t >= VIEWA && t <= VIEWA + SPAN;
+    if (!inside && viewIn) VIEWA = null;
+    viewIn = inside;
+  }
+  $("tc").textContent = fmt(V.currentTime); showCap(); drawTL();
+}
 function loop() { tick(); if (!V.paused) requestAnimationFrame(loop); }
 V.addEventListener("play", () => { $("bPlay").textContent = "⏸ 멈춤"; loop(); });
 V.addEventListener("pause", () => { $("bPlay").textContent = "▶ 재생"; tick(); });
 V.addEventListener("seeked", tick);
 $("bPlay").onclick = () => V.paused ? V.play() : V.pause();
-$("bBack").onclick = () => { V.currentTime = Math.max(0, V.currentTime - 1); };
-$("bFwd").onclick = () => { V.currentTime = V.currentTime + 1; };
+$("bBack").onclick = () => { VIEWA = null; V.currentTime = Math.max(0, V.currentTime - 1); };
+$("bFwd").onclick = () => { VIEWA = null; V.currentTime = V.currentTime + 1; };
 $("speed").onchange = () => V.playbackRate = +$("speed").value;
 $("bLang").onclick = () => { showKo = !showKo; $("bLang").textContent = "화면: " + (showKo ? "한국어" : "원문"); showCap(); };
 $("bUndo").onclick = undo;
@@ -581,20 +616,44 @@ function calcGaps() {        // 소리는 있는데 자막이 없는 곳 (0.4초
   }
   $("gapN").textContent = GAPS.length ? `빈 곳 ${GAPS.length}군데` : "";
 }
+function viewStart(t, D) {             // 지금 보는 범위의 시작 (끄는 중이면 멈춤 / 휠로 옮겼으면 그 자리 / 아니면 진행바 가운데)
+  if (TLD && TLD.a != null) return TLD.a;
+  const sp = Math.min(SPAN, D), mx = Math.max(0, D - sp);
+  if (VIEWA != null) return Math.max(0, Math.min(VIEWA, mx));
+  return Math.max(0, Math.min(t - sp / 2, mx));
+}
 function drawTL() {
   const c = $("tlc"), w = c.clientWidth, h = c.clientHeight, dpr = devicePixelRatio || 1;
   if (c.width !== w * dpr || c.height !== h * dpr) { c.width = w * dpr; c.height = h * dpr; }
   const x = c.getContext("2d"); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, w, h);
   const D = V.duration || (L.length ? L[L.length - 1].end : 1);
   calcGaps();
-  const OV = 22, top = OV + 6;
-  // 위: 전체
-  x.fillStyle = "#3a3633"; x.fillRect(0, 9, w, 4);
-  GAPS.forEach(g => { x.fillStyle = "#ef4444"; x.fillRect(g[0] / D * w, 3, Math.max(2, (g[1] - g[0]) / D * w), 16); });
-  L.forEach((l, i) => { x.fillStyle = i === sel ? "#38bdf8" : "#a8a29e"; x.fillRect(l.start / D * w, 6, Math.max(1, (l.end - l.start) / D * w), 10); });
-  const t = V.currentTime, span = SPAN, a = TLD && TLD.a != null ? TLD.a : Math.max(0, Math.min(t - span / 2, D - span)), sx = s => (s - a) / span * w;   // 끄는 동안은 보는 범위를 멈춤
-  x.strokeStyle = "#f59e0b"; x.lineWidth = 1; x.strokeRect(a / D * w, 1, Math.max(3, span / D * w), OV - 2);
-  // 아래: 지금 위치 앞뒤 — 소리 크기
+  const OV = 26, top = OV + 4;
+  const t = V.currentTime, span = V.duration ? Math.min(SPAN, Math.max(2, D)) : SPAN, a = viewStart(t, D), sx = s => (s - a) / span * w;
+  // 맨 위 얇은 줄: 영상 전체에서 지금 어디쯤인지 (보기만, 누르지 않음)
+  x.fillStyle = "#3a3633"; x.fillRect(0, 0, w, 3);
+  x.fillStyle = "rgba(245,158,11,.55)"; x.fillRect(a / D * w, 0, Math.max(2, span / D * w), 3);
+  x.fillStyle = "#f59e0b"; x.fillRect(t / D * w - 1, 0, 2, 3);
+  // 위: 시간 눈금 — 아래 소리·자막과 같은 범위 (+ - 로 같이 자세히/넓게)
+  x.fillStyle = "#211e1c"; x.fillRect(0, 4, w, OV - 4);
+  const steps = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800];
+  const step = steps.find(v => v / span * w >= 70) || 3600, sub = step / 5;
+  x.fillStyle = "#57534e";
+  for (let s2 = Math.ceil(a / sub) * sub; s2 < a + span; s2 += sub) x.fillRect(sx(s2), OV - 5, 1, 5);
+  x.fillStyle = "#a8a29e"; x.font = "12px sans-serif";
+  for (let s2 = Math.ceil(a / step) * step; s2 < a + span; s2 += step) {
+    x.fillRect(sx(s2), OV - 10, 1, 10);
+    x.fillText(step < 1 ? fmt(s2) : fmt(s2).replace(/\.\d$/, ""), sx(s2) + 3, 17);
+  }
+  // 마커 (초록 깃발)
+  MK.forEach((m, i) => {
+    if (m.t < a || m.t > a + span) return;
+    const mx = sx(m.t);
+    x.fillStyle = i === mkSel ? "#86efac" : "#22c55e";
+    x.beginPath(); x.moveTo(mx - 6, 4); x.lineTo(mx + 6, 4); x.lineTo(mx, 13); x.closePath(); x.fill();
+    x.fillRect(mx - 0.5, 4, 1, h - 4);
+  });
+  // 아래: 소리 크기
   const H2 = h - top, mid = top + H2 * 0.62;
   if (WV) {
     const hop = WV.hop, k0 = Math.max(0, Math.floor(a / hop)), k1 = Math.min(WV.v.length, Math.ceil((a + span) / hop)), bw = Math.max(1, w / ((k1 - k0) || 1));
@@ -615,22 +674,35 @@ function drawTL() {
     x.fillStyle = "#fafaf9"; x.font = "14px sans-serif"; x.save(); x.beginPath(); x.rect(sx(l.start), y, sx(l.end) - sx(l.start), hh); x.clip();
     x.fillText((l.ko || l.src || "").replace(/\n/g, " "), sx(l.start) + 4, y + 20); x.restore();
   });
-  // 시간 눈금
-  x.fillStyle = "#948d85"; x.font = "12px sans-serif";
-  const step = span <= 10 ? 1 : span <= 30 ? 5 : span <= 90 ? 10 : 30;
-  for (let s2 = Math.ceil(a / step) * step; s2 < a + span; s2 += step) { x.fillRect(sx(s2), h - 6, 1, 6); x.fillText(fmt(s2).replace(/\.\d$/, ""), sx(s2) + 3, h - 6); }
-  x.fillStyle = "#f59e0b"; x.fillRect(t / D * w - 1, 0, 2, OV); x.fillRect(sx(t) - 1, top, 2, H2);
-  $("zSpan").textContent = `앞뒤 ${span}초`;
+  // 진행바 (자막을 붙였으면 굵게)
+  const snapped = TLD && TLD.snap;
+  x.fillStyle = snapped ? "#fde047" : "#f59e0b"; x.fillRect(sx(t) - (snapped ? 1.5 : 1), 4, snapped ? 3 : 2, h - 4);
+  x.beginPath(); x.moveTo(sx(t) - 6, 4); x.lineTo(sx(t) + 6, 4); x.lineTo(sx(t), 12); x.closePath(); x.fill();
+  $("zSpan").textContent = span >= D - 0.01 ? "영상 전체 보기" : `${span < 60 ? Math.round(span * 10) / 10 + "초" : Math.floor(span / 60) + "분" + (Math.round(span % 60) ? " " + Math.round(span % 60) + "초" : "")} 보기`;
   c._map = { a, span, D, w, OV, top };
 }
-function zoom(f) { SPAN = Math.max(5, Math.min(180, Math.round(SPAN * f))); drawTL(); }
+function zoom(f) {
+  const D = V.duration || 0, ns = Math.max(2, Math.min(Math.max(D, 5), Math.round(SPAN * f * 10) / 10));
+  if (VIEWA != null) VIEWA = VIEWA + SPAN / 2 - ns / 2;     // 휠로 옮겨 보던 곳이면 그 가운데를 기준으로
+  SPAN = ns; drawTL();
+}
 $("zIn").onclick = () => zoom(0.66); $("zOut").onclick = () => zoom(1.5);
-// 소리·자막 막대 늘이기/줄이기는 + - 키로 (휠은 쓰지 않음: 방송본부 자막팀 요청)
+// 마우스 휠 = 소리·자막 막대 앞뒤로 보기 (영상 위치는 그대로, 재생 중에도) — 늘이기/줄이기는 + - 키
+$("tlc").addEventListener("wheel", e => {
+  e.preventDefault();
+  const m = $("tlc")._map; if (!m) return;
+  const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+  const unit = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 300 : 1;
+  const mv = Math.max(-3, Math.min(3, d * unit / 100)) * SPAN * 0.15;
+  VIEWA = Math.max(0, Math.min(Math.max(0, m.D - SPAN), (VIEWA != null ? VIEWA : m.a) + mv));
+  const t = V.currentTime; viewIn = t >= VIEWA && t <= VIEWA + SPAN;
+  drawTL();
+}, { passive: false });
 function nextGap() {
   calcGaps();
   const g = GAPS.find(g => g[0] > V.currentTime + 0.2) || GAPS[0];
   if (!g) { msg("소리는 있는데 자막이 없는 곳이 없어요", "ok"); return; }
-  V.pause(); V.currentTime = Math.max(0, g[0] - 0.3); tick();
+  VIEWA = null; V.pause(); V.currentTime = Math.max(0, g[0] - 0.3); tick();
   msg(`빈 곳 ${GAPS.indexOf(g) + 1}/${GAPS.length} — 들어 보고 대사면 '+ 지금 위치에 줄 추가'`, "ok");
 }
 $("bGap").onclick = nextGap;
@@ -638,19 +710,23 @@ function nextCheck() {
   const ck = L.map((l, i) => i).filter(i => L[i].alt || L[i].re || L[i].one);
   const i = ck.find(i => L[i].start > V.currentTime + 0.2) ?? ck[0];
   if (i === undefined) { msg("확인 필요한 줄이 없어요", "ok"); return; }
-  V.pause(); V.currentTime = Math.max(0, L[i].start - 0.2); tick();
+  VIEWA = null; V.pause(); V.currentTime = Math.max(0, L[i].start - 0.2); tick();
   msg(`확인 필요 ${ck.indexOf(i) + 1}/${ck.length} — ${i + 1}번 줄`, "ok");
 }
 $("bChk").onclick = nextCheck;
-// 타임라인: 아무 곳이나 누른 채 좌우로 끌면 영상 위치가 따라감 (누르기만 하면 안 옮겨짐) (위 전체 줄 = 영상 전체, 아래 = 지금 보는 범위)
-// 자막 칸: 양 끝을 끌면 시작·끝(유지 시간), 가운데를 끌면 통째로 옮김. 앞뒤 자막과 겹치지 않게 멈춤
+// 타임라인: 아무 곳이나 누른 채 좌우로 끌면 영상 위치가 따라감 (누르기만 하면 안 옮겨짐). 위 눈금도 아래와 같은 범위
+// 자막 칸: 양 끝을 끌면 시작·끝, 가운데를 끌면 통째로 옮김 — 진행바는 그대로 두고, 진행바 가까이 오면 자석처럼 붙음
 let TLD = null;
-const TL_EDGE = 7, MIN_DUR = 0.2;
-function tlHit(e) {                  // 마우스 위치 → { t: 시각, area: "ov"/"main", sub: 자막 번호, part: "start"/"end"/"move" }
+const TL_EDGE = 7, MIN_DUR = 0.2, SNAP_PX = 9;
+function tlHit(e) {                  // 마우스 위치 → { t: 시각, area: "ov"/"main", sub: 자막 번호, part: "start"/"end"/"move", mk: 마커 번호 }
   const m = $("tlc")._map; if (!m) return null;
   const r = $("tlc").getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
-  if (py < m.OV) return { t: px / m.w * m.D, area: "ov", px };
   const t = m.a + px / m.w * m.span, sx = s => (s - m.a) / m.span * m.w;
+  if (py < m.OV) {
+    let mk = null;
+    if (py <= 16) MK.forEach((k, i) => { if (Math.abs(sx(k.t) - px) <= 7 && (mk == null || Math.abs(sx(k.t) - px) < Math.abs(sx(MK[mk].t) - px))) mk = i; });
+    return { t, area: "ov", px, mk };
+  }
   let hit = null;
   if (py >= m.top + 2 && py <= m.top + 38)
     L.forEach((l, i) => {
@@ -672,12 +748,13 @@ $("tlc").addEventListener("mousedown", e => {
   const h = tlHit(e); if (!h) return;
   const m = $("tlc")._map;
   e.preventDefault();
+  if (h.mk != null) { goMk(h.mk, false); return; }      // 깃발을 누르면 그 마커로
   if (h.sub != null) {
     setSel(h.sub, false);
     const l = L[h.sub];
     TLD = { kind: "sub", part: h.part, i: h.sub, x0: e.clientX, t0: h.t, s0: l.start, e0: l.end, a: m.a, moved: false };
   } else {
-    TLD = { kind: "scrub", area: h.area, a: h.area === "main" ? m.a : null, x0: e.clientX, moved: false };   // 누르기만 하면 영상은 그대로
+    TLD = { kind: "scrub", a: m.a, x0: e.clientX, moved: false };   // 누르기만 하면 영상은 그대로
     const i = idxAt(h.t); if (i >= 0) setSel(i, false);
   }
 });
@@ -685,25 +762,35 @@ window.addEventListener("mousemove", e => {
   if (!TLD) {                                         // 끌 수 있는 곳이면 마우스 모양 바꿈
     if (e.target !== $("tlc")) return;
     const h = tlHit(e);
-    $("tlc").style.cursor = !h ? "" : h.part === "start" || h.part === "end" ? "ew-resize" : h.part === "move" ? "grab" : "col-resize";
+    $("tlc").style.cursor = !h ? "" : h.mk != null ? "pointer" : h.part === "start" || h.part === "end" ? "ew-resize" : h.part === "move" ? "grab" : "col-resize";
     return;
   }
   const m = $("tlc")._map, r = $("tlc").getBoundingClientRect(), px = e.clientX - r.left;
   if (TLD.kind === "scrub") {
     if (!TLD.moved) { if (Math.abs(e.clientX - TLD.x0) < 4) return; TLD.moved = true; V.pause(); }   // 실제로 끌기 시작해야 따라감
-    const t = TLD.area === "ov" ? px / m.w * m.D : TLD.a + px / m.w * m.span;
-    seekSoon(t); return;
+    seekSoon(TLD.a + px / m.w * m.span); return;
   }
   const d = (e.clientX - TLD.x0) / m.w * m.span;
   if (!TLD.moved) { if (Math.abs(e.clientX - TLD.x0) < 3) return; TLD.moved = true; snap(); V.pause(); }
   const i = TLD.i, l = L[i], lo = i > 0 ? L[i - 1].end : 0, hi = i + 1 < L.length ? L[i + 1].start : (V.duration || 1e9);
-  const r2 = v => Math.round(v * 100) / 100;
-  if (TLD.part === "start") { l.start = r2(Math.min(TLD.e0 - MIN_DUR, Math.max(lo, TLD.s0 + d))); seekSoon(l.start + 0.001); }
-  else if (TLD.part === "end") { l.end = r2(Math.max(TLD.s0 + MIN_DUR, Math.min(hi, TLD.e0 + d))); seekSoon(Math.max(l.start, l.end - 0.05)); }
-  else { const len = TLD.e0 - TLD.s0, ns = Math.min(hi - len, Math.max(lo, TLD.s0 + d)); l.start = r2(ns); l.end = r2(ns + len); seekSoon(l.start + 0.001); }
+  const r2 = v => Math.round(v * 100) / 100, P = V.currentTime, th = SNAP_PX / m.w * m.span;
+  let sn = false;
+  if (TLD.part === "start") {
+    let v = TLD.s0 + d; if (Math.abs(v - P) <= th) { v = P; sn = true; }
+    l.start = r2(Math.min(TLD.e0 - MIN_DUR, Math.max(lo, v)));
+  } else if (TLD.part === "end") {
+    let v = TLD.e0 + d; if (Math.abs(v - P) <= th) { v = P; sn = true; }
+    l.end = r2(Math.max(TLD.s0 + MIN_DUR, Math.min(hi, v)));
+  } else {
+    const len = TLD.e0 - TLD.s0; let ns = TLD.s0 + d;
+    if (Math.abs(ns - P) <= th) { ns = P; sn = true; } else if (Math.abs(ns + len - P) <= th) { ns = P - len; sn = true; }
+    ns = Math.min(hi - len, Math.max(lo, ns)); l.start = r2(ns); l.end = r2(ns + len);
+  }
+  TLD.snap = sn && (Math.abs(l.start - P) < 0.006 || Math.abs(l.end - P) < 0.006);   // 앞뒤 자막에 막혀 못 붙었으면 '붙음' 아님
+  sn = TLD.snap;
   $("tlc").style.cursor = TLD.part === "move" ? "grabbing" : "ew-resize";
-  msg(`${TLD.i + 1}번 줄 ${fmt(l.start, 2)} ~ ${fmt(l.end, 2)} (${(l.end - l.start).toFixed(2)}초)`);
-  drawTL();
+  msg(`${TLD.i + 1}번 줄 ${fmt(l.start, 2)} ~ ${fmt(l.end, 2)} (${(l.end - l.start).toFixed(2)}초)${sn ? " · 진행바에 붙음" : ""}`);
+  drawTL(); showCap();
 });
 window.addEventListener("mouseup", () => {
   if (!TLD) return;
@@ -711,9 +798,88 @@ window.addEventListener("mouseup", () => {
   if (d.kind === "sub") {
     if (d.moved) { render(); setSel(d.i, false); save(); }
     // 끌지 않고 누르기만 하면 고르기만 (영상 위치는 그대로)
-  }
+  } else if (d.moved && VIEWA == null) VIEWA = d.a;      // 끌어서 옮긴 뒤에도 보던 범위는 그대로 (갑자기 화면이 튀지 않게)
   drawTL();
 });
+
+// ---------- 마커 (같이 작업하는 사람끼리 의견) ----------
+function renderMk() {
+  MK.sort((p, q) => p.t - q.t);
+  $("mkList").innerHTML = MK.length ? MK.map((m, i) => `<div class="mkr${i === mkSel ? " on" : ""}" data-i="${i}">
+    <button class="sm" data-a="go" title="이 마커 위치로">▶ ${fmt(m.t)}</button>
+    <input data-a="memo" value="${esc(m.memo || "")}" placeholder="의견 적기 (같이 작업하는 사람에게 보여요)">
+    <span class="by">${esc(m.by || "")}</span>
+    <button class="sm danger" data-a="x" title="마커 지우기">✕</button></div>`).join("")
+    : `<div class="muted" style="font-size:14px">마커가 없어요 — <kbd>3</kbd> 키를 누르면 지금 위치에 생겨요.</div>`;
+  drawTL();
+}
+function addMk() {
+  const t = Math.round(V.currentTime * 100) / 100;
+  const m = { t, memo: "" }; MK.push(m); renderMk(); mkSel = MK.indexOf(m); renderMk(); save();
+  msg(`${fmt(t)} 마커 추가 — 아래 마커 칸을 눌러 의견을 적을 수 있어요`, "ok");
+}
+function goMk(i, pause = true) {
+  if (!MK[i]) return;
+  mkSel = i; VIEWA = null; if (pause) V.pause(); V.currentTime = MK[i].t; tick(); renderMk();
+}
+$("bMk").onclick = addMk;
+$("mkList").addEventListener("click", e => {
+  const r = e.target.closest(".mkr"); if (!r) return; const i = +r.dataset.i, a = e.target.dataset.a;
+  if (a === "go") goMk(i);
+  else if (a === "x") { MK.splice(i, 1); if (mkSel >= MK.length) mkSel = -1; renderMk(); save(); }
+});
+$("mkList").addEventListener("input", e => {
+  if (e.target.dataset.a !== "memo") return;
+  const i = +e.target.closest(".mkr").dataset.i; if (!MK[i]) return;
+  MK[i].memo = e.target.value; save();
+});
+
+// ---------- 찾기 · 바꾸기 (한국어 자막) ----------
+const fQv = () => $("fQ").value;
+function markHits() {
+  const q = $("findBox").style.display === "none" ? "" : fQv();
+  let n = 0, k = 0;
+  L.forEach((l, i) => {
+    const c = q ? (l.ko || "").split(q).length - 1 : 0;
+    if (c) { n++; k += c; }
+    const r = rowEl(i); if (r) r.classList.toggle("hit", !!c);
+  });
+  $("fCnt").textContent = !q ? "" : n ? `${n}줄 · ${k}군데` : "없어요";
+  return n;
+}
+function findGo(dir) {
+  const q = fQv(); if (!q) return;
+  const hits = L.map((l, i) => i).filter(i => (L[i].ko || "").includes(q));
+  if (!hits.length) return msg("찾는 말이 없어요");
+  const cur = sel >= 0 ? sel : (dir > 0 ? -1 : L.length);
+  const i = dir > 0 ? (hits.find(i => i > cur) ?? hits[0]) : ([...hits].reverse().find(i => i < cur) ?? hits[hits.length - 1]);
+  setSel(i, true); const r = rowEl(i); if (r) r.scrollIntoView({ block: "center" });
+  msg(`찾은 줄 ${hits.indexOf(i) + 1}/${hits.length} — ${i + 1}번 줄`, "ok");
+}
+function openFind() {
+  $("findBox").style.display = "";
+  const t = getSelection().toString().trim(); if (t && t.length < 40 && !t.includes("\n")) $("fQ").value = t;
+  $("fQ").focus(); $("fQ").select(); markHits();
+}
+$("bFind").onclick = () => $("findBox").style.display === "none" ? openFind() : $("fClose").click();
+$("fClose").onclick = () => { $("findBox").style.display = "none"; markHits(); };
+$("fQ").addEventListener("input", markHits);
+$("fQ").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); findGo(e.shiftKey ? -1 : 1); } });
+$("fNext").onclick = () => findGo(1); $("fPrev").onclick = () => findGo(-1);
+$("fAll").onclick = () => {
+  const q = fQv(), w = $("fR").value; if (!q) return msg("찾을 말을 적어 주세요", "bad");
+  let n = 0, k = 0; snap();
+  L.forEach(l => { const c = (l.ko || "").split(q).length - 1; if (c) { l.ko = l.ko.split(q).join(w); l.ko_hand = true; n++; k += c; } });
+  if (!n) { hist.pop(); return msg("찾는 말이 없어요"); }
+  render(); setSel(sel, false); save(); msg(`${n}줄에서 ${k}군데 바꿨어요 (되돌리기: Ctrl+Z)`, "ok");
+};
+$("fOne").onclick = () => {
+  const q = fQv(), w = $("fR").value; if (!q) return msg("찾을 말을 적어 주세요", "bad");
+  const l = L[sel];
+  if (!l || !(l.ko || "").includes(q)) return findGo(1);   // 고른 줄에 없으면 다음 찾은 줄로 먼저
+  snap(); l.ko = l.ko.split(q).join(w); l.ko_hand = true; render(); setSel(sel, false); save();
+  msg(`${sel + 1}번 줄 바꿨어요`, "ok"); findGo(1);
+};
 
 // ---------- 단축키 ----------
 // ---------- 영상 화면 떼어내기 (다른 모니터에 크게) ----------
@@ -862,6 +1028,7 @@ function onKey(e) {
       && !/TEXTAREA|INPUT|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); toggleFS(PW); return; }
   const typing = /TEXTAREA|INPUT|SELECT/.test(document.activeElement.tagName) || document.activeElement.isContentEditable;
   if (e.ctrlKey && e.code === "Space") { e.preventDefault(); $("bPlay").click(); return; }
+  if ((e.ctrlKey || e.metaKey) && (e.code === "KeyF" || e.key === "f" || e.key === "F")) { e.preventDefault(); openFind(); return; }
   if (e.key === "Escape" && typing) { document.activeElement.blur(); return; }
   if (typing) return;
   const k = e.key;
@@ -874,7 +1041,7 @@ function onKey(e) {
     if (e.shiftKey) t1 = t0 + dir;
     else { const f = Math.floor(t0 * FPS + 1e-6) + dir; t1 = (f + 0.5) / FPS; }   // 정확히 1프레임 (그 프레임 가운데로)
     t1 = Math.max(0, Math.min(V.duration || t1, t1));
-    V.currentTime = t1; tick();
+    VIEWA = null; V.currentTime = t1; tick();
     if (V.paused && !V.muted) SCRUB.play(JID, t0, t1, V.volume);   // 옮긴 구간 소리 들려주기
   }
   else if ((k === "+" || k === "=" || e.code === "NumpadAdd") && !e.ctrlKey && !e.metaKey) { e.preventDefault(); zoom(0.66); }
@@ -890,7 +1057,8 @@ function onKey(e) {
   else if ((k === "[" || k === "]") && sel >= 0) { snap(); setTime(sel, k === "[" ? "start" : "end", V.currentTime); }
   else if (k === "Enter" && sel >= 0) { e.preventDefault(); const r = rowEl(sel); if (r) r.querySelector("textarea").focus(); }
   else if ((k === "r" || k === "R") && sel >= 0) { setSel(sel, true); V.play(); }
-  else if (k === "Insert") $("bAdd").click();
+  else if ((k === "1" || e.code === "Digit1" || e.code === "Numpad1") && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); $("bAdd").click(); }   // 지금 위치에 새 줄 (방송본부 요청: Insert → 1)
+  else if ((k === "3" || e.code === "Digit3" || e.code === "Numpad3") && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); addMk(); }   // 마커
   else if (k === "Delete" && sel >= 0) { snap(); L.splice(sel, 1); if (sel >= L.length) sel = L.length - 1; render(); save(); }
 }
 document.addEventListener("keydown", onKey);
@@ -932,6 +1100,7 @@ function pollSubs() {
     $("bMake").textContent = !d.subs || !d.subs.lines ? "이 영상 자막 만들기"
       : !current ? "자막 처음부터 다시 만들기" : !translated ? "한국어 번역 다시 하기 (받아쓰기는 그대로)" : "자막 처음부터 다시 만들기";
     const mst = st;
+    MK = (d.subs && Array.isArray(d.subs.markers)) ? d.subs.markers : []; renderMk();
     if (d.subs && d.subs.lines) { L = d.subs.lines; hist = []; render(); $("makeBox").style.display = "none"; msg(`자막 ${L.length}줄 불러옴`, "ok"); if ((mst && mst.sub_error) || !translated || !current) showMake(mst); }
     else showMake(mst);
   }).catch(() => setTimeout(go, 3000));
@@ -968,8 +1137,9 @@ const waitBlur = () => fetch(`/review/${JID}/video-status?blur=1`).then(r => r.j
   badge(`원본 화면 · 블러 결과 화면 준비 중 ${s.pct || 0}%`); setTimeout(waitBlur, 3000);
 }).catch(() => setTimeout(waitBlur, 5000));
 waitBlur();
-V.addEventListener("loadedmetadata", () => { drawTL(); showCap(); });
+V.addEventListener("loadedmetadata", () => { drawTL(); showCap(); if ($("styleBox").style.display === "block") fillStyle(); });
 window.addEventListener("resize", () => { drawTL(); showCap(); });
+renderMk();
 pollSubs();
 </script>
 <script>

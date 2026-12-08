@@ -2525,10 +2525,22 @@ def review_subs_save(jid):
         except Exception:
             traceback.print_exc()
     threading.Thread(target=_rec, daemon=True).start()
+    new = {**old, "lines": lines, "edited": True}
+    import socket
+    by = socket.gethostname()
+    mk = body.get("markers")
+    if isinstance(mk, list):                               # 마커 (같이 작업하는 사람끼리 의견) — 처음 단 PC 이름을 남겨 둠
+        out = []
+        for m in mk:
+            try:
+                out.append({"t": round(float(m.get("t", 0)), 2), "memo": str(m.get("memo") or "")[:500], "by": str(m.get("by") or by)[:60]})
+            except Exception:
+                pass
+        new["markers"] = sorted(out, key=lambda m: m["t"])
     tmp = p + ".tmp"
-    json.dump({**old, "lines": lines, "edited": True}, open(tmp, "w", encoding="utf-8"), ensure_ascii=False)
+    json.dump(new, open(tmp, "w", encoding="utf-8"), ensure_ascii=False)
     os.replace(tmp, p)
-    return jsonify(ok=True)
+    return jsonify(ok=True, by=by)
 
 
 @app.post("/review/<jid>/subs/make")
