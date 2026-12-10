@@ -46,10 +46,15 @@
   .side h2{font-size:16px;margin:0 0 8px}
   .side .row{display:flex;gap:6px;align-items:center;margin:6px 0;flex-wrap:wrap}
   .side label{color:var(--sub);font-size:14px;min-width:44px}
-  .side .grp{border:1px solid var(--line,#444);border-radius:8px;padding:4px 8px;margin:6px 0}
-  .side .grp .gh{font-weight:700;margin:2px 0}
-  .side .grp.mv .gh{color:#fde047}
-  .side .grp.lk .gh{color:#67e8f9}
+  .ac{border:1px solid var(--line);border-radius:8px;margin:0 0 8px;overflow:hidden}
+  .ac>.at{display:flex;align-items:center;gap:6px;padding:7px 10px;font-weight:700;background:#312c2a;cursor:pointer;font-size:15px}
+  .ac>.at::before{content:"▾";color:var(--sub);font-size:12px;width:10px}
+  .ac.closed>.at::before{content:"▸"}
+  .ac>.at .as{margin-left:auto;color:var(--sub);font-weight:400;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px}
+  .ac>.ab{padding:4px 10px 8px}
+  .ac.closed>.ab{display:none}
+  .ac.mv>.at{color:#fde047}.ac.lk>.at{color:#67e8f9}
+  .qi{display:inline-block;width:16px;height:16px;border-radius:50%;border:1px solid #78716c;color:#a8a29e;font-size:11px;text-align:center;line-height:14px;cursor:help;font-weight:400}
   .side input[type=number]{width:84px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:4px 6px;font:inherit}
   .side input[type=range]{flex:1;min-width:50px;accent-color:var(--acc)}
   .side .row:has(input[type=range]){flex-wrap:nowrap}
@@ -64,6 +69,21 @@
   .kk i{font-style:normal;color:var(--sub);font-size:13px}
   kbd{font:600 13px/1 inherit;font-family:inherit;color:var(--ink);background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-bottom-width:2px;border-radius:4px;padding:3px 5px;white-space:nowrap}
   #msg{font-size:15px;color:var(--sub)}
+  #menus{display:flex;gap:2px;margin-right:6px}
+  .mw{position:relative}
+  header .mn{background:none;border-color:transparent}
+  header .mn.open,header .mn:hover{background:#3a3532;border-color:var(--line)}
+  .dd,.cm{position:fixed;background:#2a2624;border:1px solid #57534e;border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.6);padding:6px;min-width:250px;z-index:9000;font-size:14px}
+  .dd .mi,.cm .mi{display:flex;justify-content:space-between;gap:18px;padding:6px 10px;border-radius:6px;cursor:pointer;white-space:nowrap}
+  .dd .mi:hover,.cm .mi:hover,.mi.hl{background:#3f3a36}
+  .mi kbd{color:#a8a29e;font:12px monospace;background:none;border:0;padding:0}
+  .mi.dis{opacity:.4;pointer-events:none}.mi.red{color:#f87171}
+  .dd hr,.cm hr{border:0;border-top:1px solid #44403c;margin:4px 6px}
+  .cm .cmh{color:#a8a29e;font-size:12px;padding:2px 10px}
+  #cmdBack{position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.35)}
+  #cmdBox{position:fixed;left:50%;top:14%;transform:translateX(-50%);width:min(560px,92vw);background:#2a2624;border:1px solid #78716c;border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.7);padding:10px}
+  #cmdQ{width:100%;background:var(--bg);color:var(--ink);border:1px solid var(--acc);border-radius:8px;padding:8px 12px;font:inherit;font-size:16px;outline:none}
+  #cmdL{max-height:50vh;overflow:auto;margin-top:6px}
   #msg.ok{color:var(--ok)} #msg.bad{color:var(--bad)}
   a.dl{display:inline-block;background:var(--ok);color:#1c1917;font-weight:700;padding:7px 12px;border-radius:8px;text-decoration:none}
   .marks{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
@@ -86,14 +106,10 @@
 <header>
   <h1>블러 검수·수정</h1>
   <span class="name" id="name"></span>
-  <button id="bDraw" title="화면에 끌어서 새 블러를 그려요 (N)">＋ 새 블러 그리기</button>
-  <button id="bOutline" class="on" title="모든 블러의 테두리를 보여요 (O)">테두리 보기</button>
-  <button id="bPreview" class="on" title="고친 결과를 화면에 흐림으로 미리 보여요 (P)">흐림 미리보기</button>
-  <button id="bUndo" title="되돌리기 (Ctrl+Z)">↶ 되돌리기</button>
-  <button id="bTear" title="영상 화면만 따로 창으로 띄워요 — 듀얼 모니터로 옮겨 크게 보거나 F로 전체 화면. 다시 누르거나 그 창을 닫으면 작업창으로 돌아와요">🗗 영상 따로 띄우기</button>
+  <span id="menus"><span class="mw"><button class="mn" data-m="file">파일 ▾</button></span><span class="mw"><button class="mn" data-m="edit">편집 ▾</button></span><span class="mw"><button class="mn" data-m="view">보기 ▾</button></span><span class="mw"><button class="mn" data-m="blur">블러 ▾</button></span><span class="mw"><button class="mn" data-m="set">설정 ▾</button></span></span>
+  <button id="bUndo" title="되돌리기 (Ctrl+Z)">↶</button><button id="bRedo" title="다시 실행 (Ctrl+Shift+Z)">↷</button>
+  <span id="hidBtns" style="display:none"><button id="bDraw">새 블러</button><button id="bOutline" class="on">테두리</button><button id="bPreview" class="on">미리보기</button><button id="bTear">🗗 영상 따로 띄우기</button><button id="bResetAll" title="검수에서 고친 블러·표시를 모두 지우고 처음 만든 상태로">처음 상태로</button><button id="bWf" title="이 작업(블러·자막·컷 편집)을 작업 파일로 저장해요. 공유 폴더(NAS)를 정해 뒀으면 거기에, 아니면 내려받기로. 영상은 안 들어가요">작업 파일 저장</button></span>
   <a id="toSubs" href="#" target="_blank" style="color:var(--acc);text-decoration:none;border:1px solid var(--acc);border-radius:8px;padding:6px 11px">자막 편집 →</a>
-  <button id="bResetAll" title="검수에서 고친 블러·표시를 모두 지우고 처음 만든 상태로">처음 상태로</button>
-  <button id="bWf" title="이 작업(블러·자막·컷 편집)을 작업 파일로 저장해요. 공유 폴더(NAS)를 정해 뒀으면 거기에, 아니면 내려받기로. 영상은 안 들어가요">작업 파일 저장</button>
   <button id="bRender" class="main">수정본 만들기</button>
   <span id="msg"></span>
 </header>
@@ -132,53 +148,49 @@
   </div>
   <div class="side">
     <h2 id="selTitle">선택한 블러 없음</h2>
-    <div id="allBox" style="border:1px solid var(--line,#444);border-radius:8px;padding:6px 8px;margin-bottom:8px">
-      <div style="font-weight:700;margin-bottom:2px">블러 전체 한꺼번에 <span class="muted" id="allCnt" style="font-weight:400"></span></div>
-      <div class="muted" style="font-size:12px">고르지 않아도 영상의 모든 블러에 바로 적용돼요 (Ctrl+Z로 되돌리기)</div>
+    <div class="ac" data-k="all"><div class="at">블러 전체 한꺼번에 <span class="as" id="allCnt"></span></div><div class="ab">
+      <div class="muted" style="font-size:12px">고르지 않아도 영상의 모든 블러에 바로 적용돼요 <span class="qi" title="Ctrl+Z로 되돌릴 수 있어요">?</span></div>
       <div class="row"><label>전체 크기</label><button id="bAllDn" title="모든 블러를 한 번에 10% 작게">－10%</button><button id="bAllUp" title="모든 블러를 한 번에 10% 크게">＋10%</button></div>
       <div class="row"><label>흐림 세기</label><input type="range" id="iBlurG" min="0.5" max="3" step="0.05"><input type="number" class="pct" id="blurGV" min="50" max="300" step="5"><span class="muted">%</span></div>
       <div class="row"><label>가장자리 번짐</label><input type="range" id="iFeaG" min="0.6" max="3" step="0.05"><input type="number" class="pct" id="feaGV" min="60" max="300" step="5"><span class="muted">%</span></div>
-    </div>
-    <div class="row"><button id="bSelAll" title="영상 전체의 블러를 모두 골라요. 아래 흐림 세기·가장자리 번짐 막대가 전부에 한 번에 적용돼요 (Ctrl+A)">영상 전체 블러 고르기 (Ctrl+A)</button></div>
-    <div id="multiBox" style="display:none">
-      <div class="muted">여러 개를 고른 상태예요. <b>Del</b> 삭제 · <b>Ctrl+휠</b>/아래 막대 흐림 세기 · <b>[ ]</b> 시작/끝 맞추기 · 안쪽 끌기 이동이 고른 블러 모두에 적용돼요.</div>
+      <div class="row"><button id="bSelAll" title="영상 전체의 블러를 모두 골라요 (Ctrl+A)">영상 전체 블러 고르기 (Ctrl+A)</button></div>
+    </div></div>
+    <div id="multiBox" style="display:none"><div class="ac" data-k="multi"><div class="at">고른 블러 모두 <span class="as" id="sumMulti"></span></div><div class="ab">
+      <div class="muted" style="font-size:12px">고른 블러 모두에 적용돼요 <span class="qi" title="Del 삭제 · Ctrl+휠 흐림 세기 · [ ] 시작/끝 맞추기 · 안쪽 끌기 이동이 고른 블러 모두에 적용돼요">?</span></div>
       <div class="row"><button id="bMerge" class="main" title="고른 블러를 하나로 합쳐요. 각자의 움직임은 그대로 이어져요 (G)">블러 합치기 (G)</button><button id="bDelM" class="danger">모두 삭제 (Del)</button></div>
       <div class="row"><label>흐림 세기</label><input type="range" id="iBlurM" min="0.5" max="3" step="0.05"><input type="number" class="pct" id="blurMV" min="50" max="300" step="5"><span class="muted">%</span></div>
       <div class="row"><label>가장자리 번짐</label><input type="range" id="iFeaM" min="0.6" max="3" step="0.05"><input type="number" class="pct" id="feaMV" min="60" max="300" step="5"><span class="muted">%</span></div>
       <div class="row" title="100 = 블러가 다 보임 · 0 = 안 보임"><label>보이는 정도<br><span class="muted">(투명도)</span></label><input type="range" id="iOpM" min="0" max="100" step="1"><input type="number" class="pct" id="opMV" min="0" max="100" step="1"><span class="muted">%</span></div>
       <div class="row"><label>전체 크기</label><button id="bWholeDnM" title="고른 블러 모두의 모든 프레임을 한 번에 10% 작게">－10%</button><button id="bWholeUpM" title="고른 블러 모두의 모든 프레임을 한 번에 10% 크게">＋10%</button></div>
-      <hr>
-    </div>
+    </div></div></div>
     <div id="selBox" style="display:none">
+      <div class="ac" data-k="range"><div class="at">구간 시작·끝 <span class="as" id="sumRange"></span></div><div class="ab">
       <div class="muted" id="selInfo"></div>
       <div class="row"><label>시작</label><input type="number" id="iStart" min="0"><button id="bSetStart" title="지금 프레임을 시작으로 ([)">← 지금</button></div>
       <div class="row"><label>끝</label><input type="number" id="iEnd" min="0"><button id="bSetEnd" title="지금 프레임을 끝으로 (])">← 지금</button></div>
       <div class="row"><button id="bGoStart" title="이 블러 처음으로 (Home)">⇤ 처음으로</button><button id="bGoEnd" title="이 블러 끝으로 (End)">끝으로 ⇥</button></div>
-      <div class="grp mv">
-      <div class="gh">◆ 움직임 키 <span class="muted">(위치·크기·회전)</span></div>
+      </div></div>
+      <div class="ac mv" data-k="mv"><div class="at">◆ 움직임 <span class="as" id="sumMv"></span></div><div class="ab">
       <div class="row"><span class="muted" id="keyInfo"></span></div>
-      <div class="row"><button id="bKeyDel" title="지금 프레임의 움직임 키 지우기 (K = 이 프레임의 ◆◇ 모두)">◆ 이 프레임 키 지우기</button><button id="bKeyAll">움직임 키 모두 지우기</button></div>
+      <div class="row"><button id="bKeyDel" title="지금 프레임의 움직임 키 지우기 (K = 이 프레임의 ◆◇ 모두)">◆ 지우기</button><button id="bKeyAll" title="움직임 키 모두 지우기">모두 지우기</button></div>
       <div class="row"><label>크기</label><input type="number" class="pct" id="nScale" min="5" max="1000" step="1"><span class="muted">%</span><label style="min-width:0;margin-left:6px">회전</label><input type="number" class="pct" id="nRot" min="-360" max="360" step="1"><span class="muted">°</span></div>
-      </div>
-      <div class="grp lk">
-      <div class="gh">◇ 농도 키 <span class="muted">(흐림·번짐·투명도)</span></div>
+      <div class="row"><label>전체 크기</label><button id="bWholeDn" title="이 블러의 모든 프레임을 한 번에 10% 작게">－10%</button><button id="bWholeUp" title="이 블러의 모든 프레임을 한 번에 10% 크게">＋10%</button></div>
+      <div class="row"><button id="bPin" title="지금 프레임부터 이 블러 구간 끝까지 가운데 위치를 지금 자리에 고정 (크기·회전은 그대로 바꿀 수 있어요). 처음부터 고정하려면 Home으로 시작에 간 뒤 누르기. 다시 누르면 풀림 (L)">📌 위치 고정 (L)</button></div>
+      <div class="muted" style="font-size:12px">옮기거나 크기를 바꾸면 지금 프레임에 ◆ 키가 찍혀요 <span class="qi" title="다른 프레임에서 또 바꾸면 두 키 사이는 부드럽게 이동해요. 키가 하나면 구간 전체가 같은 위치·크기예요">?</span></div>
+      </div></div>
+      <div class="ac lk" data-k="lk"><div class="at">◇ 농도 <span class="as" id="sumLk"></span></div><div class="ab">
       <div class="row"><span class="muted" id="lkeyInfo"></span></div>
-      <div class="row"><button id="bLKey" title="지금 프레임에 농도 키를 찍어요. 키가 2개 이상이면 키와 키 사이 값이 서서히 바뀌어요 (I)">◇ 지금 프레임에 키 찍기 (I)</button></div>
-      <div class="row"><button id="bLKeyDel" title="지금 프레임의 농도 키 지우기">◇ 이 프레임 키 지우기</button><button id="bLKeyAll" title="농도 키를 모두 지우고 지금 프레임 값으로 블러 전체를 맞춰요">농도 키 모두 지우기</button></div>
+      <div class="row"><button id="bLKey" title="지금 프레임에 농도 키를 찍어요. 키가 2개 이상이면 키와 키 사이 값이 서서히 바뀌어요 (I)">◇ 키 찍기 (I)</button><button id="bLKeyDel" title="지금 프레임의 농도 키 지우기">◇ 지우기</button><button id="bLKeyAll" title="농도 키를 모두 지우고 지금 프레임 값으로 블러 전체를 맞춰요">모두 지우기</button></div>
       <div class="row"><label>흐림 세기</label><input type="range" id="iBlur" min="0.5" max="3" step="0.05"><input type="number" class="pct" id="blurV" min="50" max="300" step="5"><span class="muted">%</span></div>
       <div class="row" title="블러 끝으로 갈수록 투명해지는 폭. 키우면 더 넓게 천천히, 줄이면 조금 좁게 (방송본부처럼 경계가 안 보이는 범위 안에서)"><label>가장자리 번짐</label><input type="range" id="iFea" min="0.6" max="3" step="0.05"><input type="number" class="pct" id="feaV" min="60" max="300" step="5"><span class="muted">%</span></div>
       <div class="row" title="100 = 블러가 다 보임 · 0 = 안 보임 (블러는 그대로 1개, 보이는 정도만 바뀜)"><label>보이는 정도<br><span class="muted">(투명도)</span></label><input type="range" id="iOp" min="0" max="100" step="1"><input type="number" class="pct" id="opV" min="0" max="100" step="1"><span class="muted">%</span></div>
       <div class="row"><button id="bHide" title="블러 안에 M으로 두 곳을 표시하고 그 사이에 재생선을 둔 뒤 누르면, 그 사이만 블러가 안 보여요 (앞뒤로 서서히)">표시(M) 사이 안 보이게</button><label style="min-width:0">서서히</label><input type="number" class="pct" id="nFadeF" min="0" max="300" step="1" value="6"><span class="muted">프레임</span></div>
-      </div>
-      <div class="row"><button id="bPin" title="지금 프레임부터 이 블러 구간 끝까지 가운데 위치를 지금 자리에 고정 (크기·회전은 그대로 바꿀 수 있어요). 처음부터 고정하려면 Home으로 시작에 간 뒤 누르기. 다시 누르면 풀림 (L)">📌 위치 고정 (L)</button></div>
-      <div class="row"><label>전체 크기</label><button id="bWholeDn" title="이 블러의 모든 프레임을 한 번에 10% 작게">－10%</button><button id="bWholeUp" title="이 블러의 모든 프레임을 한 번에 10% 크게">＋10%</button></div>
+      <div class="muted" style="font-size:12px">흐림·번짐·투명도를 바꾸면 ◇ 키가 찍혀요 <span class="qi" title="농도 키가 하나면 블러 전체가 같은 값, 다른 프레임에서 또 바꾸면 키 사이는 서서히 변해요. 보이는 정도: 100 = 다 보임 · 0 = 안 보임 (블러 개수는 그대로)">?</span></div>
+      </div></div>
       <div class="row"><button id="bReset">이 블러 원래대로</button><button id="bDel" class="danger">이 블러 삭제 (Del)</button></div>
-      <div class="muted">옮기거나 크기를 바꾸면 <b>지금 프레임에 움직임 키 ◆</b>(노랑)가 찍혀요. 흐림·번짐·투명도를 바꾸면 <b>농도 키 ◇</b>(하늘색 동그라미)가 따로 찍혀요. 농도 키가 하나면 블러 전체가 같은 값, 다른 프레임에서 또 바꾸면 키 사이는 서서히 변해요.</div>
     </div>
-    <hr>
-    <div class="muted" id="sumEd"></div>
-    <div id="cutSec">
-    <h2 style="margin-top:12px">컷 편집 <span class="muted">(수정본에 반영)</span></h2>
+    <div class="muted" id="sumEd" style="margin:6px 0"></div>
+    <div class="ac" data-k="cut" id="cutSec"><div class="at">컷 편집 <span class="as" id="sumCut"></span></div><div class="ab">
     <div class="row"><button id="bCut" title="누른 곳부터 한 번 더 누른 곳까지 결과 영상에서 빼요 (X)">✂ 여기서부터 빼기 (X)</button></div>
     <div class="row"><button id="bIns" title="오프닝·클로징·중간 영상이나 다른 작업 결과물을 끼워 넣어요">＋ 영상 끼워 넣기</button></div>
     <div id="insBox" style="display:none">
@@ -188,10 +200,12 @@
       <div class="row"><span class="muted">넣을 곳</span><button id="insCur" class="main">지금 위치 앞</button><button id="insHead">맨 앞</button><button id="insTail">맨 뒤</button><button id="insClose">닫기</button></div>
     </div>
     <div id="cutList" class="cutl"></div>
-    </div>
-    <hr>
-    <h2 style="margin-top:12px">표시한 곳 <span class="muted">(M 표시 · J 다음 · H 이전)</span></h2>
+    </div></div>
+    <div class="ac" data-k="marks"><div class="at">표시(M) <span class="as" id="sumMk"></span></div><div class="ab">
+    <div class="muted" style="font-size:12px">M 표시 · J 다음 · H 이전</div>
     <div id="marks" class="marks"></div>
+    </div></div>
+    <div class="ac" data-k="keys"><div class="at">단축키 <span class="as">목록·설정</span></div><div class="ab">
     <div class="row" style="margin-top:10px"><button id="bKeys" title="단축키를 이 PC(작업자)에 맞게 바꿔요">⌨ 단축키 설정</button><span class="muted" style="font-size:12px">아래 목록은 기본 키예요. 바꾼 키는 설정 창에서 보여요</span></div>
     <div class="keys">
       <div class="kg"><div class="kt">재생</div>
@@ -250,7 +264,7 @@
         <div class="kr"><span class="kk"><kbd>Ctrl</kbd> <i>+</i> <kbd>Z</kbd></span><span>되돌리기</span></div>
       </div>
     </div>
-    <hr>
+    </div></div>
     <div id="out"></div>
   </div>
 </main>
@@ -1002,6 +1016,7 @@ function jumpMark(dir) {
 function showMarks() {
   const ms = ED.marks || [], el = $("marks");
   if (!el) return;
+  $("sumMk").textContent = ms.length ? `${ms.length}곳` : "없음";
   el.innerHTML = ms.length ? ms.map((m, i) => `<button class="mk" data-f="${m}">${i + 1}. ${fmt(m)}</button>`).join("")
     : '<span class="muted">재생하면서 이상한 곳에서 <b>M</b>을 누르면 여기에 쌓여요</span>';
   el.querySelectorAll(".mk").forEach(b => b.onclick = () => { V.pause(); setFrame(Math.max(0, +b.dataset.f - Math.round(M.fps))); });
@@ -1227,6 +1242,7 @@ function showCuts() {
       + `<button class="x" data-ins="${i}" title="이 영상 빼기">✕</button></div>` });
     (it.cuts || []).forEach(([s, e], j) => items.push({ t: it.at + 0.5, h: `<div class="it cut"><button class="go" data-g="${pc ? pc.g0 + s * MF : toG(it.at, MAIN)}">✂ ${esc(it.name)} 안 ${s.toFixed(1)}~${e.toFixed(1)}초 빼기 · ${(e - s).toFixed(1)}초</button><button class="x" data-icut="${i}.${j}" title="이 빼기 취소">✕</button></div>` })); });
   items.sort((p, q) => p.t - q.t);
+  $("sumCut").textContent = (c.cuts.length ? `빼기 ${c.cuts.length}` : "") + (c.ins.length ? ` 끼움 ${c.ins.length}` : "") || "없음";
   el.innerHTML = (cutA != null ? `<div class="muted">빼기 시작 ${fmtG(cutA)} — 끝에서 X</div>` : "") + (items.length ? items.map(x => x.h).join("")
     : '<span class="muted">뺄 곳 시작에서 <b>X</b>, 끝에서 <b>X</b>. 오프닝·클로징은 <b>＋ 영상 끼워 넣기</b></span>');
   el.querySelectorAll("button.go").forEach(b => b.onclick = () => { V.pause(); goG(+b.dataset.g); });
@@ -1337,7 +1353,7 @@ function handleHit(x, y) {          // 선택한 블러의 손잡이를 잡았�
   return null;
 }
 OV.addEventListener("pointerdown", ev => {
-  if (!M) return;
+  if (!M || ev.button === 2) return;                  // 오른쪽 클릭 = 메뉴 (아래 contextmenu)
   if (!V.paused) { V.pause(); }
   const [x, y] = toVid(ev);
   OV.setPointerCapture(ev.pointerId);
@@ -1504,7 +1520,7 @@ function tlEdgeAt(ev) {             // 막대 끝(기간 바꾸는 손잡이) �
   return best;
 }
 TL.addEventListener("pointerdown", ev => {
-  if (!M || switching) return;
+  if (!M || switching || ev.button === 2) return;
   { const g = tlG(ev), pp = pieceAtG(g);               // 다른 조각 위를 누름 → 그 조각으로 바꿔 끼우고 그 위치로
     if (pp && pp.kind === "i" && pp.ctx !== CJ) { TL.setPointerCapture(ev.pointerId); drag = { type: "tlIns", k: pp.k, p: pp, off: g - pp.g0, g, x0: ev.clientX, moved: false, at: null }; return; }   // 끼워 넣은 영상: 누르면 그 영상으로, 좌우로 끌면 끼워 넣는 자리 옮기기
     if (pp && pp.ctx !== CJ) { TL.setPointerCapture(ev.pointerId); V.pause(); selectOnly(null); enterPiece(pp, localIn(pp, g)); drag = { type: "tlSeek" }; return; } }
@@ -1726,7 +1742,7 @@ function sv(id, v) { if (document.activeElement !== $(id)) $(id).value = v; }   
 function nv(id, v) { if (document.activeElement !== $(id)) $(id).value = Math.round(v); }   // 숫자 칸 (입력 중이면 그대로)
 function updAll() {                   // '블러 전체 한꺼번에' 칸: 지금 값(평균) 표시
   const ids = allIds(), n = Math.max(1, ids.length);
-  $("allCnt").textContent = ids.length ? `(${ids.length}개)` : "(블러 없음)";
+  $("allCnt").textContent = ids.length ? `${ids.length}개` : "블러 없음";
   const b = ids.reduce((p, id) => p + lookAt(edOf(id), cur).blur, 0) / n, f = ids.reduce((p, id) => p + lookAt(edOf(id), cur).fea, 0) / n;
   sv("iBlurG", ids.length ? b : 1); nv("blurGV", (ids.length ? b : 1) * 100);
   sv("iFeaG", ids.length ? f : 1); nv("feaGV", (ids.length ? f : 1) * 100);
@@ -1735,7 +1751,7 @@ function updSide() {
   updAll();
   const multi = selSet.size > 1;
   $("multiBox").style.display = multi ? "" : "none";
-  if (multi) { const Ls = selIds().filter(alive).map(id => lookAt(edOf(id), cur)), nn = Math.max(1, Ls.length), avg = q => Ls.reduce((p, L) => p + L[q], 0) / nn;
+  if (multi) { $("sumMulti").textContent = `${selSet.size}개`; const Ls = selIds().filter(alive).map(id => lookAt(edOf(id), cur)), nn = Math.max(1, Ls.length), avg = q => Ls.reduce((p, L) => p + L[q], 0) / nn;
     sv("iBlurM", avg("blur")); nv("blurMV", avg("blur") * 100);
     sv("iFeaM", avg("fea")); nv("feaMV", avg("fea") * 100);
     sv("iOpM", avg("op")); nv("opMV", avg("op")); }
@@ -1754,6 +1770,7 @@ function updSide() {
   $("bKeyDel").disabled = !onKey; $("bKeyAll").disabled = !nk;
   nv("nScale", (o.scale ?? 1) * 100); nv("nRot", (o.rot || 0) * 180 / Math.PI);
   const nl = (ed.lkeys || []).length, onL = (ed.lkeys || []).some(k => k.f === cur), L = lookAt(ed, cur);
+  $("sumRange").textContent = `${fmt(a)} ~ ${fmt(b)}`; $("sumMv").textContent = nk ? `키 ${nk}개` : "키 없음"; $("sumLk").textContent = nl ? `키 ${nl}개` : `${Math.round(L.op)}% · 키 없음`;
   $("lkeyInfo").textContent = nl ? `농도 키 ${nl}개${onL ? " · 지금 프레임에 있음 ◇" : ""}` : "농도 키 없음 (흐림·번짐·투명도를 바꾸면 이 프레임에 찍혀요)";
   $("bLKeyDel").disabled = !onL; $("bLKeyAll").disabled = !nl;
   sv("iBlur", L.blur); nv("blurV", L.blur * 100);
@@ -2090,6 +2107,7 @@ function onKey(ev) {
   else if (k === "Escape") { if (cutA != null) { cutA = null; msg("빼기 시작 취소"); showCuts(); } selectOnly(null); setTool(null); drawTL(); draw(); updSide(); }
   else if ((ev.ctrlKey || ev.metaKey) && ((K === "z" && ev.shiftKey) || K === "y")) { ev.preventDefault(); redo(); }
   else if ((ev.ctrlKey || ev.metaKey) && K === "z") { ev.preventDefault(); undo(); }
+  else if ((ev.ctrlKey || ev.metaKey) && K === "k") { ev.preventDefault(); openCmd(); }
   else if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
   else if (K === "k") delKeysHere();
   else if (K === "i") lkeyHere();
@@ -2150,9 +2168,127 @@ KEYMAP.init("review", [
   ["rotl", "5도 회전 (왼쪽)", "Q"], ["rotr", "5도 회전 (오른쪽)", "E"], ["keydel", "지금 프레임 키 지우기 (◆◇ 모두)", "K"], ["lkey", "농도 키 ◇ 찍기", "I"],
   ["mark", "지금 위치 표시 / 지우기", "M"], ["nextmark", "다음 표시로", "J"], ["prevmark", "이전 표시로", "H"],
   ["cut", "빼기 시작 / 끝", "X"], ["insmode", "끼워 넣기 ↔ 덮어쓰기", "W"],
-  ["outline", "테두리 보기", "O"], ["preview", "미리보기", "P"], ["undo", "되돌리기", "Ctrl+Z"], ["redo", "되돌리기 취소 (다시 실행)", "Ctrl+Shift+Z"], ["fs", "전체화면 (영상 창 분리했을 때)", "F"],
+  ["outline", "테두리 보기", "O"], ["preview", "미리보기", "P"], ["undo", "되돌리기", "Ctrl+Z"], ["redo", "되돌리기 취소 (다시 실행)", "Ctrl+Shift+Z"], ["cmd", "기능 찾기", "Ctrl+K"], ["fs", "전체화면 (영상 창 분리했을 때)", "F"],
 ].map(([id, label, def]) => ({ id, label, def })));
 $("bKeys").onclick = () => KEYMAP.open();
+$("bRedo").onclick = redo;
+
+// ---------- 위 메뉴 · 오른쪽 클릭 메뉴 · 기능 찾기(Ctrl+K) · 오른쪽 칸 접기 ----------
+const kfire = id => () => { const a = KEYMAP.acts().find(x => x.id === id); if (a) onKey(KEYMAP.fake(a.def)); };   // 그 단축키를 누른 것처럼
+const ACT = {                       // [이름, 실행, 단축키 id(보여 주기용), 켜짐 표시]
+  save: ["작업 파일 저장", () => $("bWf").click()], reset: ["처음 상태로 (고친 것 모두 지우기)", () => $("bResetAll").click()],
+  render: ["수정본 만들기", () => $("bRender").click()], subs: ["자막 편집 화면 열기", () => $("toSubs").click()],
+  undo: ["되돌리기", undo, "undo"], redo: ["다시 실행 (되돌리기 취소)", redo, "redo"],
+  selall: ["영상 전체 블러 고르기", selAll, "selall"], selscreen: ["지금 화면의 블러 모두 고르기", kfire("selscreen"), "selscreen"],
+  esc: ["선택 풀기", kfire("esc"), "esc"], del: ["고른 블러 삭제", delSel, "del"], merge: ["고른 블러 합치기", mergeSel, "merge"],
+  mark: ["지금 위치 표시 / 지우기 (M)", toggleMark, "mark"], nextmark: ["다음 표시로", kfire("nextmark"), "nextmark"], prevmark: ["이전 표시로", kfire("prevmark"), "prevmark"],
+  cut: ["빼기 시작 / 끝 (컷 편집)", cutKey, "cut"], ins: ["영상 끼워 넣기", () => { accOpen("cut", true); $("bIns").click(); }],
+  tear: ["영상 따로 띄우기 / 다시 붙이기", () => $("bTear").click(), null, () => !!(PW && !PW.closed)],
+  outline: ["테두리 보기", () => $("bOutline").click(), "outline", () => showOutline],
+  preview: ["흐림 미리보기", () => $("bPreview").click(), "preview", () => showPreview],
+  accClose: ["오른쪽 칸 모두 접기", () => accAll(false)], accOpenAll: ["오른쪽 칸 모두 펴기", () => accAll(true)],
+  draw: ["새 블러 그리기", () => setTool(tool === "draw" ? null : "draw"), "draw", () => tool === "draw"],
+  lkey: ["◇ 농도 키 찍기", lkeyHere, "lkey"], keydel: ["◆◇ 이 프레임 키 지우기", delKeysHere, "keydel"],
+  lkeyAll: ["◇ 농도 키 모두 지우기", () => $("bLKeyAll").click()], keyAll: ["◆ 움직임 키 모두 지우기", () => $("bKeyAll").click()],
+  hide: ["표시(M) 사이 안 보이게", hideBetweenMarks], pin: ["📌 위치 고정 / 풀기", togglePin, "pin"],
+  setstart: ["시작을 재생선으로", () => setEdge("start"), "setstart"], setend: ["끝을 재생선으로", () => setEdge("end"), "setend"],
+  prevkey: ["이전 키프레임으로", () => jumpKey(-1), "prevkey"], nextkey: ["다음 키프레임으로", () => jumpKey(1), "nextkey"],
+  bigger: ["5% 크게", kfire("bigger"), "bigger"], smaller: ["5% 작게", kfire("smaller"), "smaller"],
+  wholeUp: ["고른 블러 전체 크기 +10%", () => wholeBtn(1.1)], wholeDn: ["고른 블러 전체 크기 −10%", () => wholeBtn(1 / 1.1)],
+  allUp: ["모든 블러 크기 +10%", () => wholeBtn(1.1, allIds())], allDn: ["모든 블러 크기 −10%", () => wholeBtn(1 / 1.1, allIds())],
+  resetBlur: ["이 블러 원래대로", () => $("bReset").click()],
+  fOp: ["보이는 정도 (투명도) 숫자 입력", () => focusIn("lk", "opV")], fBlur: ["흐림 세기 숫자 입력", () => focusIn("lk", "blurV")],
+  fFea: ["가장자리 번짐 숫자 입력", () => focusIn("lk", "feaV")], fScale: ["크기 % 숫자 입력", () => focusIn("mv", "nScale")], fRot: ["회전 ° 숫자 입력", () => focusIn("mv", "nRot")],
+  fStart: ["시작 프레임 숫자 입력", () => focusIn("range", "iStart")], fEnd: ["끝 프레임 숫자 입력", () => focusIn("range", "iEnd")],
+  keys: ["단축키 설정", () => KEYMAP.open()], cmd: ["기능 찾기", () => openCmd(), "cmd"],
+};
+for (const z of [1, 1.25, 1.5, 1.75, 2]) ACT["tz" + z] = [`작업바 크기 ${z * 100}%`, () => { $("tzSel").value = String(z); $("tzSel").onchange(); }, null, () => TZ === z];
+const MENUS = {
+  file: ["save", "-", "render", "subs", "-", "reset"],
+  edit: ["undo", "redo", "-", "selall", "selscreen", "esc", "-", "del", "merge", "-", "mark", "nextmark", "prevmark", "-", "cut", "ins"],
+  view: ["tear", "-", "outline", "preview", "-", "tz1", "tz1.25", "tz1.5", "tz1.75", "tz2", "-", "accClose", "accOpenAll"],
+  blur: ["draw", "-", "lkey", "keydel", "hide", "-", "fOp", "fBlur", "fFea", "fScale", "-", "prevkey", "nextkey", "-", "pin", "setstart", "setend", "-", "bigger", "smaller", "wholeUp", "wholeDn", "allUp", "allDn", "-", "lkeyAll", "keyAll", "resetBlur"],
+  set: ["keys", "cmd"],
+};
+function focusIn(k, id) {           // 그 상자를 펴고 숫자 칸에 바로 입력 (블러를 먼저 골라야 함)
+  if (sel == null) { msg("먼저 블러를 고르세요", "bad"); return; }
+  accOpen(k, true); const el = $(id); el.scrollIntoView({ block: "center" }); el.focus(); el.select && el.select();
+}
+function keyLab(a) { const id = a[2]; if (!id) return ""; const k = KEYMAP.keyOf(id); return k ? KEYMAP.nice(k) : ""; }
+function menuHTML(ids) {
+  return ids.map(id => { if (id === "-") return "<hr>"; const a = ACT[id]; if (!a) return "";
+    const on = a[3] ? a[3]() : null;
+    return `<div class="mi${id === "del" ? " red" : ""}" data-a="${id}"><span>${on == null ? "" : on ? "✓ " : "　 "}${a[0]}</span><kbd>${keyLab(a)}</kbd></div>`; }).join("");
+}
+let POP = null;
+function closePop() { if (POP) { POP.remove(); POP = null; } document.querySelectorAll(".mn.open").forEach(b => b.classList.remove("open")); }
+function showPop(cls, html, x, y) {
+  closePop();
+  const d = document.createElement("div"); d.className = cls; d.innerHTML = html; document.body.appendChild(d); POP = d;
+  const r = d.getBoundingClientRect();
+  d.style.left = Math.max(4, Math.min(innerWidth - r.width - 4, x)) + "px"; d.style.top = Math.max(4, Math.min(innerHeight - r.height - 4, y)) + "px";
+  d.addEventListener("pointerdown", e => e.stopPropagation());
+  d.addEventListener("click", e => { const it = e.target.closest(".mi"); if (!it) return; closePop(); const a = ACT[it.dataset.a]; if (a) a[1](); });
+  return d;
+}
+document.querySelectorAll(".mn").forEach(b => {
+  const openIt = () => { const r = b.getBoundingClientRect(); showPop("dd", menuHTML(MENUS[b.dataset.m]), r.left, r.bottom + 2); b.classList.add("open"); };
+  b.addEventListener("pointerdown", e => { e.stopPropagation(); if (b.classList.contains("open")) closePop(); else openIt(); });
+  b.addEventListener("pointerenter", () => { if (document.querySelector(".mn.open") && !b.classList.contains("open")) openIt(); });   // 메뉴가 열린 채로 옆 메뉴에 올리면 바로 바뀜
+});
+document.addEventListener("pointerdown", closePop);
+addEventListener("blur", closePop);
+document.addEventListener("keydown", e => { if (e.key === "Escape" && POP) { closePop(); e.stopPropagation(); } }, true);
+function ctxMenu(ev, id) {          // 오른쪽 클릭: 블러 위면 그 블러를 고르고 자주 쓰는 기능, 빈 곳이면 기본 기능
+  ev.preventDefault();
+  if (id != null && !isSel(id)) { selectOnly(id); drawTL(); draw(); updSide(); }
+  const ids = id != null || selSet.size
+    ? ["lkey", "keydel", "hide", "-", "pin", "setstart", "setend", "-", ...(selSet.size > 1 ? ["merge"] : []), "resetBlur", "del"]
+    : ["draw", "mark", "selscreen", "selall", "-", "cut"];
+  const head = id != null || sel != null ? `<div class="cmh">${String(sel).startsWith("a") ? "새로 그린 블러" : "블러 #" + sel}${selSet.size > 1 ? ` 외 ${selSet.size - 1}개` : ""} · 프레임 ${cur}</div>` : `<div class="cmh">프레임 ${cur}</div>`;
+  showPop("cm", head + menuHTML(ids), ev.clientX + 2, ev.clientY + 2);
+}
+OV.addEventListener("contextmenu", ev => {
+  if (!M) return;
+  const [x, y] = toVid(ev), hit = ellsAt(cur).filter(e => inside(e, x, y)).pop();
+  ctxMenu(ev, hit ? hit.sid : null);
+});
+TL.addEventListener("contextmenu", ev => {
+  if (!M) return;
+  const f = tlFrame(ev), ri = tlRow(ev); let hit = null;
+  for (const [id, a, b] of allBars()) if (rowOf(id) === ri && f >= a && f <= b + 1) hit = id;
+  ctxMenu(ev, hit);
+});
+function openCmd() {                // Ctrl+K: 기능 이름 일부만 쳐도 찾아서 바로 실행
+  closePop(); if ($("cmdBack")) return;
+  const all = Object.entries(ACT).map(([id, a]) => ({ id, label: a[0], key: keyLab(a), run: a[1] }));
+  for (const a of KEYMAP.acts()) if (!all.some(x => x.id === a.id) && a.id !== "cmd") all.push({ id: a.id, label: a.label, key: KEYMAP.nice(KEYMAP.keyOf(a.id)), run: kfire(a.id) });
+  const back = document.createElement("div"); back.id = "cmdBack";
+  back.innerHTML = `<div id="cmdBox"><input id="cmdQ" placeholder="기능 이름 일부를 치세요 (예: 투명, 키, 고정)  ·  ↑↓ 고르기 · Enter 실행 · Esc 닫기" autocomplete="off"><div id="cmdL" class="dd" style="position:static;box-shadow:none;border:0;padding:0"></div></div>`;
+  document.body.appendChild(back);
+  const q = $("cmdQ"), L = $("cmdL"); let hits = [], hi = 0;
+  const norm = t => t.toLowerCase().replace(/[\s()·/]/g, "");
+  const ALIAS = { 투명: "보이는", 불투명: "보이는", 농도: "◇", 움직임: "◆", 삭제: "삭제", 실행취소: "되돌리기", 다시: "다시" };
+  const draw_ = () => { L.innerHTML = hits.map((h, i) => `<div class="mi${i === hi ? " hl" : ""}" data-i="${i}"><span>${esc(h.label)}</span><kbd>${esc(h.key || "")}</kbd></div>`).join("") || '<div class="muted" style="padding:8px">찾는 기능이 없어요</div>';
+    const el = L.querySelector(".hl"); if (el) el.scrollIntoView({ block: "nearest" }); };
+  const find = () => { const t = norm(q.value); hits = !t ? all.slice() : all.filter(h => { const l = norm(h.label); return l.includes(t) || Object.entries(ALIAS).some(([k, v]) => t.includes(k) && l.includes(norm(v)) ); }); hi = 0; draw_(); };
+  const close = () => back.remove();
+  const run = i => { const h = hits[i]; close(); if (h) h.run(); };
+  q.addEventListener("input", find);
+  q.addEventListener("keydown", e => { e.stopPropagation();
+    if (e.key === "Escape") close(); else if (e.key === "ArrowDown") { e.preventDefault(); hi = Math.min(hits.length - 1, hi + 1); draw_(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); hi = Math.max(0, hi - 1); draw_(); } else if (e.key === "Enter") { e.preventDefault(); run(hi); } });
+  L.addEventListener("click", e => { const it = e.target.closest(".mi"); if (it) run(+it.dataset.i); });
+  back.addEventListener("pointerdown", e => { if (e.target === back) close(); });
+  find(); q.focus();
+}
+// 오른쪽 칸: 상자 제목을 누르면 접고 펴기 (이 PC에 기억)
+const ACC_DEF = { all: false, multi: true, range: false, mv: true, lk: true, cut: false, marks: false, keys: false };
+let ACC = {}; try { ACC = JSON.parse(localStorage.getItem("mosaicAcc") || "{}"); } catch (e) {}
+function accOpen(k, on) { const el = document.querySelector(`.ac[data-k="${k}"]`); if (!el) return; el.classList.toggle("closed", !on); ACC[k] = on; try { localStorage.setItem("mosaicAcc", JSON.stringify(ACC)); } catch (e) {} }
+function accAll(on) { document.querySelectorAll(".ac").forEach(el => accOpen(el.dataset.k, on)); }
+document.querySelectorAll(".ac").forEach(el => { const k = el.dataset.k; el.classList.toggle("closed", !(k in ACC ? ACC[k] : ACC_DEF[k] ?? true));
+  el.querySelector(".at").addEventListener("click", () => accOpen(k, el.classList.contains("closed"))); });
 
 // ---------- 작업 파일 저장 (팀끼리 주고받기) ----------
 function saveWorkfile(jid, body, msgFn) {

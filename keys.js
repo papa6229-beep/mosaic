@@ -108,5 +108,6 @@
     PAGE = page; ACTS = acts;
     fetch("/settings/keys").then(r => r.json()).then(r => { USER = (r.keys || {})[page] || {}; }).catch(() => {});
   }
-  window.KEYMAP = { init, wrap, open, nice, keyOf: id => curOf(id) };
+  const fake = combo => fakeOf(combo, { target: document.body, repeat: false, preventDefault() {}, stopPropagation() {} });   // 메뉴·기능 찾기에서 그 단축키를 누른 것처럼
+  window.KEYMAP = { init, wrap, open, nice, keyOf: id => curOf(id), fake, acts: () => ACTS };
 })();
