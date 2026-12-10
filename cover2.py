@@ -1400,12 +1400,25 @@ def _rotA(A, th):
     return R @ A @ R.T
 
 
+def look_at(ed, f):
+    """흐림 세기·번짐·보이는 정도(투명도 0~100). 농도 키(lkeys)가 있으면 키 사이를 곡선으로, 없으면 블러 전체 같은 값. 검수 화면(lookAt)과 같은 규칙"""
+    ks = sorted(ed.get("lkeys") or [], key=lambda k: k["f"])
+    if not ks:
+        return float(ed.get("blur", 1.0)), float(ed.get("fea", 1.0)), float(ed.get("op", 100.0))
+    xs = [k["f"] for k in ks]
+    kb = pchip(xs, [float(k.get("blur", 1.0)) for k in ks], f)
+    kf = pchip(xs, [float(k.get("fea", 1.0)) for k in ks], f)
+    op = pchip(xs, [float(k.get("op", 100.0)) for k in ks], f)
+    return float(kb), float(kf), float(min(100.0, max(0.0, op)))
+
+
 def apply_edits(ells, segtab, edits, n):
     """검수 화면에서 고친 내용(구간별 이동·크기·삭제·기간·흐림 세기·키프레임, 새로 추가한 블러)을 블러 계획에 적용.
     edits = {"segs": {구간번호: {"dx","dy","scale" 또는 "keys":[{"f","dx","dy","scale","rot","sx","sy"}], "del","start","end","blur","fea","pin"}},
     pin = [x, y, f]: 위치 고정 (f 프레임부터 구간 끝까지 가운데를 이 자리에, 크기·회전 등은 그대로 바뀜)
              "added": [{"start","end","cx","cy","rx","ry","ang","blur","fea", "keys"}]}
-    blur = 흐림 세기 배수, fea = 가장자리 번짐 폭 배수"""
+    blur = 흐림 세기 배수, fea = 가장자리 번짐 폭 배수, op = 보이는 정도 0~100,
+    lkeys = [{"f","blur","fea","op"}] 농도 키 (있으면 blur/fea/op 대신 키 사이를 부드럽게)"""
     se = {int(k): v for k, v in (edits or {}).get("segs", {}).items()}
     out = [[] for _ in range(n)]
     base = {}
@@ -1499,7 +1512,8 @@ def apply_edits(ells, segtab, edits, n):
             if inside and not (a <= i <= b):
                 continue
             c, A = tf(e, ed, i, sid)
-            out[i].append((c, A, e[2], sid, float(ed.get("blur", 1.0)), float(ed.get("fea", 1.0))))
+            kb, kf, op = look_at(ed, i)
+            out[i].append((c, A, e[2] * op / 100.0, sid, kb, kf))
     for sid, ed in se.items():
         if ed.get("del") or sid not in segtab or segtab[sid] is None or sid not in first:
             continue
@@ -1510,30 +1524,28 @@ def apply_edits(ells, segtab, edits, n):
         bs = base.get(sid, {})
         es_ = bs.get(a, first[sid][0]) if a >= st["start"] else first[sid][0]
         ee_ = bs.get(b, first[sid][1]) if b <= st["end"] else first[sid][1]
-        kb = float(ed.get("blur", 1.0))
-        kf = float(ed.get("fea", 1.0))
         for i in range(max(0, a), min(n, b + 1)):
+            kb, kf, op = look_at(ed, i)
             if i < st["start"]:
                 c, A = tf(first[sid][0], ed, i, sid)
-                out[i].append((c, A, 1.0, sid, kb, kf))
+                out[i].append((c, A, op / 100.0, sid, kb, kf))
             elif i > st["end"]:
                 c, A = tf(first[sid][1], ed, i, sid)
-                out[i].append((c, A, 1.0, sid, kb, kf))
+                out[i].append((c, A, op / 100.0, sid, kb, kf))
         for m, w in zip((a - 3, a - 2, a - 1), FADE):
             if 0 <= m < n:
                 c, A = tf(es_, ed, m, sid)
-                out[m].append((c, A, w, sid, kb, kf))
+                kb, kf, op = look_at(ed, m)
+                out[m].append((c, A, w * op / 100.0, sid, kb, kf))
         for m, w in zip((b + 1, b + 2, b + 3), FADE[::-1]):
             if 0 <= m < n:
                 c, A = tf(ee_, ed, m, sid)
-                out[m].append((c, A, w, sid, kb, kf))
+                kb, kf, op = look_at(ed, m)
+                out[m].append((c, A, w * op / 100.0, sid, kb, kf))
     for k, ad in enumerate((edits or {}).get("added", [])):
         if ad.get("del"):
             continue
         a, b = int(ad["start"]), int(ad["end"])
-        kb = float(ad.get("blur", 1.0))
-        kf = float(ad.get("fea", 1.0))
-
         def el_at(f):
             dx, dy, sc, rot, sx, sy = edit_offset(ad if ad.get("keys") else {}, f)
             pn = ad.get("pin")
@@ -1543,9 +1555,11 @@ def apply_edits(ells, segtab, edits, n):
             return c.tolist(), A.tolist()
         for i in range(max(0, a), min(n, b + 1)):
             c, A = el_at(i)
-            out[i].append((c, A, 1.0, f"a{k}", kb, kf))
+            kb, kf, op = look_at(ad, i)
+            out[i].append((c, A, op / 100.0, f"a{k}", kb, kf))
         for m, w in list(zip((a - 3, a - 2, a - 1), FADE)) + list(zip((b + 1, b + 2, b + 3), FADE[::-1])):
             if 0 <= m < n:
                 c, A = el_at(m)
-                out[m].append((c, A, w, f"a{k}", kb, kf))
-    return out
+                kb, kf, op = look_at(ad, m)
+                out[m].append((c, A, w * op / 100.0, f"a{k}", kb, kf))
+    return [[e for e in fr if e[2] > 0.002] for fr in out]      # 투명도 0 = 그 프레임엔 안 그림
