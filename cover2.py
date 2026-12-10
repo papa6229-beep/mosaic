@@ -1068,7 +1068,7 @@ def ell_reach(e, px=1.0, H=1080):
     r, _ = _axes(A)
     fe = float(e[5]) if len(e) > 5 and e[5] else 1.0
     F = feather_of(r, fe, px, H)
-    R = max(r) + F
+    R = (float(np.hypot(r[0], r[1])) if len(e) > 6 and e[6] == "r" else max(r)) + F   # 네모는 모서리까지
     return c[0] - R, c[1] - R, c[0] + R, c[1] + R
 
 
@@ -1204,15 +1204,16 @@ class Painter:
             self.fill = self.fill_s = None
             return False
         W, H = yf.W, yf.H
-        boxes, ws = [], []
+        boxes, ws, shp = [], [], []
         for e in ells:
             c, A = np.asarray(e[0], float), np.asarray(e[1], float)
             ws.append(float(e[2]) if len(e) > 2 else 1.0)
+            shp.append("r" if len(e) > 6 and e[6] == "r" else "e")      # "r" = 네모 블러
             r, _ = _axes(A)
             fe = float(e[5]) if len(e) > 5 and e[5] else 1.0
             px = self.px
             F = feather_of(r, fe, px, H)
-            boxes.append((c, A, r, F, max(r) + F))
+            boxes.append((c, A, r, F, (float(np.hypot(r[0], r[1])) if shp[-1] == "r" else max(r)) + F))
         X0 = int(max(0, min(c[0] - R for c, _, _, _, R in boxes)))
         Y0 = int(max(0, min(c[1] - R for c, _, _, _, R in boxes)))
         X1 = int(min(W, max(c[0] + R for c, _, _, _, R in boxes) + 1))
@@ -1225,7 +1226,7 @@ class Painter:
         sx, sy = yf.sx, yf.sy
         wc, hc = w // sx, h // sy
         f, sw, sh = _small_size(w, h)
-        key = (X0, Y0, X1, Y1, tuple(np.round(np.concatenate([np.ravel(c) for c, A, _, _, _ in boxes] +
+        key = (X0, Y0, X1, Y1, tuple(shp), tuple(np.round(np.concatenate([np.ravel(c) for c, A, _, _, _ in boxes] +
                                                              [np.ravel(A) * 1e6 for c, A, _, _, _ in boxes] + [np.array(ws), np.array([F for _, _, _, F, _ in boxes])]), 3)))
         if self.akey != key:
             # 투명도: 가장자리 번짐(최소 20픽셀)이 8칸 이상 되는 범위에서 줄인 크기로 계산 → 부드럽게 키움
@@ -1235,8 +1236,17 @@ class Painter:
             ys = (Y0 + (np.arange(ah, dtype=np.float32) + 0.5) * (h / ah) - 0.5).astype(np.float32)
             xx, yy = np.meshgrid(xs, ys)
             a_ = np.zeros((ah, aw), np.float32)
-            for (c, A, r, F, R), wt in zip(boxes, ws):
+            for (c, A, r, F, R), wt, sh_ in zip(boxes, ws, shp):
                 dx, dy = xx - np.float32(c[0]), yy - np.float32(c[1])
+                if sh_ == "r":                         # 네모: 네모 밖으로 떨어진 거리만큼 서서히 (모서리는 둥글게 번짐)
+                    _, v_ = _axes(A)
+                    U = dx * np.float32(v_[0, 0]) + dy * np.float32(v_[1, 0])
+                    V_ = dx * np.float32(v_[0, 1]) + dy * np.float32(v_[1, 1])
+                    du = np.maximum(np.abs(U) - np.float32(r[0]), 0)
+                    dv = np.maximum(np.abs(V_) - np.float32(r[1]), 0)
+                    t = np.clip(1 - np.sqrt(du * du + dv * dv) / F, 0, 1)
+                    a_ = np.maximum(a_, wt * t * t * (3 - 2 * t))
+                    continue
                 qq = A[0, 0] * dx * dx + 2 * A[0, 1] * dx * dy + A[1, 1] * dy * dy
                 rr = np.sqrt(np.maximum(qq, 0))
                 t = np.clip(1 - (rr - 1) * np.sqrt(r[0] * r[1]) / F, 0, 1)
@@ -1513,7 +1523,7 @@ def apply_edits(ells, segtab, edits, n):
                 continue
             c, A = tf(e, ed, i, sid)
             kb, kf, op = look_at(ed, i)
-            out[i].append((c, A, e[2] * op / 100.0, sid, kb, kf))
+            out[i].append((c, A, e[2] * op / 100.0, sid, kb, kf, ed.get("shape") or "e"))
     for sid, ed in se.items():
         if ed.get("del") or sid not in segtab or segtab[sid] is None or sid not in first:
             continue
@@ -1528,20 +1538,20 @@ def apply_edits(ells, segtab, edits, n):
             kb, kf, op = look_at(ed, i)
             if i < st["start"]:
                 c, A = tf(first[sid][0], ed, i, sid)
-                out[i].append((c, A, op / 100.0, sid, kb, kf))
+                out[i].append((c, A, op / 100.0, sid, kb, kf, ed.get("shape") or "e"))
             elif i > st["end"]:
                 c, A = tf(first[sid][1], ed, i, sid)
-                out[i].append((c, A, op / 100.0, sid, kb, kf))
+                out[i].append((c, A, op / 100.0, sid, kb, kf, ed.get("shape") or "e"))
         for m, w in zip((a - 3, a - 2, a - 1), FADE):
             if 0 <= m < n:
                 c, A = tf(es_, ed, m, sid)
                 kb, kf, op = look_at(ed, m)
-                out[m].append((c, A, w * op / 100.0, sid, kb, kf))
+                out[m].append((c, A, w * op / 100.0, sid, kb, kf, ed.get("shape") or "e"))
         for m, w in zip((b + 1, b + 2, b + 3), FADE[::-1]):
             if 0 <= m < n:
                 c, A = tf(ee_, ed, m, sid)
                 kb, kf, op = look_at(ed, m)
-                out[m].append((c, A, w * op / 100.0, sid, kb, kf))
+                out[m].append((c, A, w * op / 100.0, sid, kb, kf, ed.get("shape") or "e"))
     for k, ad in enumerate((edits or {}).get("added", [])):
         if ad.get("del"):
             continue
@@ -1556,10 +1566,10 @@ def apply_edits(ells, segtab, edits, n):
         for i in range(max(0, a), min(n, b + 1)):
             c, A = el_at(i)
             kb, kf, op = look_at(ad, i)
-            out[i].append((c, A, op / 100.0, f"a{k}", kb, kf))
+            out[i].append((c, A, op / 100.0, f"a{k}", kb, kf, ad.get("shape") or "e"))
         for m, w in list(zip((a - 3, a - 2, a - 1), FADE)) + list(zip((b + 1, b + 2, b + 3), FADE[::-1])):
             if 0 <= m < n:
                 c, A = el_at(m)
                 kb, kf, op = look_at(ad, m)
-                out[m].append((c, A, w * op / 100.0, f"a{k}", kb, kf))
+                out[m].append((c, A, w * op / 100.0, f"a{k}", kb, kf, ad.get("shape") or "e"))
     return [[e for e in fr if e[2] > 0.002] for fr in out]      # 투명도 0 = 그 프레임엔 안 그림

@@ -143,7 +143,6 @@
       <button id="bMute" title="소리 켜기/끄기 (S)">🔊 소리 켬</button>
       <span class="tc"><b id="tc">0:00:00</b> · 프레임 <span id="fn">0</span> / <span id="fnN">0</span></span>
       <span style="margin-left:auto"></span>
-      <span class="muted" title="타임라인 보기 범위">보기 범위</span>
       <button id="bZin" title="타임라인 크게 (자세히)">＋</button><button id="bZout" title="타임라인 작게 (넓게)">－</button>
       <span class="muted" id="zlab" style="min-width:42px"></span>
       <select id="tzSel" title="아래 작업바(타임라인) 크기 — 이 컴퓨터에 기억돼요"><option value="1">작업바 100%</option><option value="1.25">작업바 125%</option><option value="1.5">작업바 150%</option><option value="1.75">작업바 175%</option><option value="2">작업바 200%</option></select>
@@ -186,6 +185,7 @@
       <div class="row"><button id="bKeyDel" title="지금 프레임의 움직임 키 지우기 (K = 이 프레임의 ◆◇ 모두)">◆ 지우기</button><button id="bKeyAll" title="움직임 키 모두 지우기">모두 지우기</button></div>
       <div class="row"><label>크기</label><input type="number" class="pct" id="nScale" min="5" max="1000" step="1"><span class="muted">%</span><label style="min-width:0;margin-left:6px">회전</label><input type="number" class="pct" id="nRot" min="-360" max="360" step="1"><span class="muted">°</span></div>
       <div class="row"><label>전체 크기</label><button id="bWholeDn" title="이 블러의 모든 프레임을 한 번에 10% 작게">－10%</button><button id="bWholeUp" title="이 블러의 모든 프레임을 한 번에 10% 크게">＋10%</button></div>
+      <div class="row"><label style="min-width:0">모양</label><button id="bShE" title="둥근 블러">⬭ 타원</button><button id="bShR" title="네모 블러 (가장자리 번짐은 그대로)">▭ 네모</button></div>
       <div class="row"><button id="bPin" title="지금 프레임부터 이 블러 구간 끝까지 가운데 위치를 지금 자리에 고정 (크기·회전은 그대로 바꿀 수 있어요). 처음부터 고정하려면 Home으로 시작에 간 뒤 누르기. 다시 누르면 풀림 (L)">📌 위치 고정 (L)</button></div>
       <div class="muted" style="font-size:12px">옮기거나 크기를 바꾸면 지금 프레임에 ◆ 키가 찍혀요 <span class="qi" title="다른 프레임에서 또 바꾸면 두 키 사이는 부드럽게 이동해요. 키가 하나면 구간 전체가 같은 위치·크기예요">?</span></div>
       </div></div>
@@ -315,6 +315,8 @@ function stretchA(A, sx, sy) {      // 긴축 방향 sx배, 짧은축 방향 sy�
 }
 function inside(e, x, y) {
   const dx = x - e.cx, dy = y - e.cy, A = e.A;
+  if (e.shape === "r") { const a = axOf(e), c = Math.cos(a.ang), s = Math.sin(a.ang);   // 네모 블러
+    return Math.abs(dx * c + dy * s) <= a.rx && Math.abs(-dx * s + dy * c) <= a.ry; }
   return A[0][0] * dx * dx + 2 * A[0][1] * dx * dy + A[1][1] * dy * dy <= 1;
 }
 
@@ -433,7 +435,7 @@ function ellsAt(f) {
     const ins = f >= st.start && f <= st.end;
     if (!ins && changed) continue;
     if (ins && !(f >= a && f <= b)) continue;
-    out.push({ ...tf(e[0], e[1], ed, f, sid), w: e[2], sid, kind: "s", ...lk(ed, f) });
+    out.push({ ...tf(e[0], e[1], ed, f, sid), w: e[2], sid, kind: "s", ...lk(ed, f), shape: ed.shape || "e" });
   }
   for (const [k, ed] of Object.entries(ED.segs)) {      // 기간을 늘린 구간, 새 페이드
     const sid = +k, st = SEG[sid]; if (!st || ed.del) continue;
@@ -441,11 +443,11 @@ function ellsAt(f) {
     if (a === st.start && b === st.end) continue;
     const ext = (fr, fb) => { const e = baseAt(sid, fr) || baseAt(sid, fb); return e ? tf(e[0], e[1], ed, f, sid) : null; };
     const L = lk(ed, f);
-    if (f >= a && f < st.start) { const e = ext(st.start, st.start); if (e) out.push({ ...e, w: 1, sid, kind: "s", ...L }); }
-    if (f <= b && f > st.end) { const e = ext(st.end, st.end); if (e) out.push({ ...e, w: 1, sid, kind: "s", ...L }); }
+    if (f >= a && f < st.start) { const e = ext(st.start, st.start); if (e) out.push({ ...e, w: 1, sid, kind: "s", ...L, shape: ed.shape || "e" }); }
+    if (f <= b && f > st.end) { const e = ext(st.end, st.end); if (e) out.push({ ...e, w: 1, sid, kind: "s", ...L, shape: ed.shape || "e" }); }
     const fi = [a - 3, a - 2, a - 1].indexOf(f), fo = [b + 1, b + 2, b + 3].indexOf(f);
-    if (fi >= 0) { const e = ext(Math.max(a, st.start), st.start); if (e) out.push({ ...e, w: FADE[fi], sid, kind: "s", ...L }); }
-    if (fo >= 0) { const e = ext(Math.min(b, st.end), st.end); if (e) out.push({ ...e, w: FADE[2 - fo], sid, kind: "s", ...L }); }
+    if (fi >= 0) { const e = ext(Math.max(a, st.start), st.start); if (e) out.push({ ...e, w: FADE[fi], sid, kind: "s", ...L, shape: ed.shape || "e" }); }
+    if (fo >= 0) { const e = ext(Math.min(b, st.end), st.end); if (e) out.push({ ...e, w: FADE[2 - fo], sid, kind: "s", ...L, shape: ed.shape || "e" }); }
   }
   ED.added.forEach((ad, k) => {
     if (ad.del) return;
@@ -456,7 +458,7 @@ function ellsAt(f) {
     if (w > 0) { const o = ad.keys && ad.keys.length ? offAt(ad, f) : offAt({}, f);
       const rx = Math.max(ad.rx * o.scale * o.sx, 5), ry = Math.max(ad.ry * o.scale * o.sy, 5), ang = (ad.ang || 0) + o.rot;
       const pn = ad.pin && f >= (ad.pin[2] ?? -1) ? ad.pin : null;
-      out.push({ cx: pn ? pn[0] : ad.cx + o.dx, cy: pn ? pn[1] : ad.cy + o.dy, A: makeA(rx, ry, ang), ax: { ang, rx, ry }, w, sid: "a" + k, kind: "a", ai: k, ...lk(ad, f) }); }
+      out.push({ cx: pn ? pn[0] : ad.cx + o.dx, cy: pn ? pn[1] : ad.cy + o.dy, A: makeA(rx, ry, ang), ax: { ang, rx, ry }, w, sid: "a" + k, kind: "a", ai: k, ...lk(ad, f), shape: ad.shape || "e" }); }
   });
   return out;
 }
@@ -491,14 +493,14 @@ const maskC = document.createElement("canvas"), mctx = maskC.getContext("2d");
 const padC = document.createElement("canvas"), pctx = padC.getContext("2d");
 const pbC = document.createElement("canvas"), pbctx = pbC.getContext("2d");
 let exact = { f: -1, key: "", img: null }, exactT = null, exactBusy = false;
-function ellKey(f) { return f + "|" + JSON.stringify(ellsAt(f).map(e => [e.cx, e.cy, e.A, e.w * (e.op ?? 1), e.k ?? 1, e.fe ?? 1])); }
+function ellKey(f) { return f + "|" + JSON.stringify(ellsAt(f).map(e => [e.cx, e.cy, e.A, e.w * (e.op ?? 1), e.k ?? 1, e.fe ?? 1, e.shape || "e"])); }
 function wantExact() {              // 멈춰 있으면 실제 수정본과 똑같이 그린 화면을 받아 옴
   clearTimeout(exactT);
   if (!showPreview || !V.paused || drag) return;
   exactT = setTimeout(() => {
     const f = cur, key = ellKey(f);
     if (exact.key === key || exactBusy) return;
-    const ells = ellsAt(f).map(e => [[e.cx, e.cy], e.A, e.w * (e.op ?? 1), String(e.sid), e.k ?? 1, e.fe ?? 1]).filter(e => e[2] > 0.002);
+    const ells = ellsAt(f).map(e => [[e.cx, e.cy], e.A, e.w * (e.op ?? 1), String(e.sid), e.k ?? 1, e.fe ?? 1, e.shape || "e"]).filter(e => e[2] > 0.002);
     if (!ells.length) { exact = { f, key, img: null }; return; }
     exactBusy = true;
     if (isRaw()) { exact = { f, key, img: null }; return; }
@@ -577,6 +579,11 @@ function draw() {
     for (const e of one) {
       const a = axesOf(e.A);
       const fe = e.fe ?? 1, F = Math.min(Math.max(Math.max(a.ry * (M.params.FEATHER_W ?? 0.7), (M.params.FEATHER_PX ?? 200) * M.H / 1080) * fe, 20), 2000);   // 생성기와 같은 번짐 폭 (크기 비례 / 영상 크기 기준 최소 폭 중 큰 것)
+      if (e.shape === "r") {                    // 네모: 네모를 번짐 폭만큼 흐려서 (수정본처럼 바깥으로 서서히)
+        mctx.save(); mctx.translate(e.cx * k, e.cy * k); mctx.rotate(a.ang); mctx.filter = `blur(${(F * k / 2.2).toFixed(1)}px)`;
+        mctx.fillStyle = `rgba(0,0,0,${(e.w * (e.op ?? 1)).toFixed(3)})`; mctx.fillRect(-(a.rx + F * 0.45) * k, -(a.ry + F * 0.45) * k, 2 * (a.rx + F * 0.45) * k, 2 * (a.ry + F * 0.45) * k);
+        mctx.filter = "none"; mctx.restore(); continue;
+      }
       const outer = 1 + F / Math.sqrt(a.rx * a.ry);
       mctx.save(); mctx.translate(e.cx * k, e.cy * k); mctx.rotate(a.ang); mctx.scale(a.rx * k, a.ry * k);
       const g = mctx.createRadialGradient(0, 0, 0, 0, 0, outer);
@@ -608,7 +615,7 @@ function draw() {
     if (selSet.size && !on) continue;                     // 블러를 고른 동안은 고른 블러의 테두리만 (사라지는·나타나는 점선 등은 안 그림)
     const a = axesOf(e.A);
     octx.save(); octx.translate(ox + e.cx * s, oy + e.cy * s); octx.rotate(a.ang);
-    octx.beginPath(); octx.ellipse(0, 0, a.rx * s, a.ry * s, 0, 0, Math.PI * 2);
+    octx.beginPath(); if (e.shape === "r") octx.rect(-a.rx * s, -a.ry * s, 2 * a.rx * s, 2 * a.ry * s); else octx.ellipse(0, 0, a.rx * s, a.ry * s, 0, 0, Math.PI * 2);
     octx.lineWidth = (on ? 2.5 : 1.2) * dpr;
     octx.setLineDash(e.w < 1 ? [6 * dpr, 5 * dpr] : []);
     octx.strokeStyle = on ? "#38bdf8" : (e.kind === "a" ? "#a3e635" : "rgba(255,255,255,.75)");
@@ -634,7 +641,8 @@ function draw() {
     const { x0, y0, x1, y1 } = drag;
     octx.save(); octx.strokeStyle = "#a3e635"; octx.lineWidth = 2 * dpr; octx.setLineDash([6, 4]);
     octx.beginPath();
-    octx.ellipse(ox + (x0 + x1) / 2 * s, oy + (y0 + y1) / 2 * s, Math.abs(x1 - x0) / 2 * s, Math.abs(y1 - y0) / 2 * s, 0, 0, Math.PI * 2);
+    if (drag.rect) octx.rect(ox + Math.min(x0, x1) * s, oy + Math.min(y0, y1) * s, Math.abs(x1 - x0) * s, Math.abs(y1 - y0) * s);
+    else octx.ellipse(ox + (x0 + x1) / 2 * s, oy + (y0 + y1) / 2 * s, Math.abs(x1 - x0) / 2 * s, Math.abs(y1 - y0) / 2 * s, 0, 0, Math.PI * 2);
     octx.stroke(); octx.restore();
   }
 }
@@ -955,7 +963,7 @@ function setFrame(f, seek = true, follow = true) {
   if (seek) V.currentTime = (f + 0.5) / M.fps;
   const g = toG(cur);
   if (follow && (g < tlStart || g > tlStart + tlSpan)) tlStart = Math.max(0, g - tlSpan * 0.2);
-  $("tc").textContent = fmtG(g); $("fn").textContent = cur;
+  $("tc").textContent = tcOf(g); $("fn").textContent = cur;
   drawTL(); draw(); updSide(); cutTag();
 }
 let playCut = null;                 // 재생을 빼는 구간 안에서 시작했으면 그 구간은 그냥 재생 (확인용)
@@ -976,7 +984,7 @@ function onVF(now, meta) {
   if (!V.paused) { cur = Math.min(M.n - 1, Math.round(meta.mediaTime * M.fps)); cutTag();
     const g = toG(cur);
     if (g > tlStart + tlSpan * 0.9) tlStart = g - tlSpan * 0.1;
-    $("tc").textContent = fmtG(g); $("fn").textContent = cur;
+    $("tc").textContent = tcOf(g); $("fn").textContent = cur;
     if (followSel()) updSide();
     drawTL(); }
   draw();
@@ -1537,7 +1545,7 @@ OV.addEventListener("pointerdown", ev => {
   if (!V.paused) { V.pause(); }
   const [x, y] = toVid(ev);
   OV.setPointerCapture(ev.pointerId);
-  if (tool === "draw") { drag = { type: "new", x0: x, y0: y, x1: x, y1: y }; return; }
+  if (tool === "draw" || tool === "rect") { drag = { type: "new", rect: tool === "rect", x0: x, y0: y, x1: x, y1: y }; return; }
   const all = ellsAt(cur), es = all.filter(e => e.w >= 1);
   const hh = handleHit(x, y);
   if (hh) {
@@ -1650,7 +1658,7 @@ OV.addEventListener("pointerup", ev => {
     const rx = Math.abs(d.x1 - d.x0) / 2, ry = Math.abs(d.y1 - d.y0) / 2;
     if (rx > 8 && ry > 8) {
       snapshot();
-      ED.added.push({ start: cur, end: Math.min(M.n - 1, cur + Math.round(M.fps) - 1), cx: (d.x0 + d.x1) / 2, cy: (d.y0 + d.y1) / 2, rx, ry, ang: 0 });
+      ED.added.push({ start: cur, end: Math.min(M.n - 1, cur + Math.round(M.fps) - 1), cx: (d.x0 + d.x1) / 2, cy: (d.y0 + d.y1) / 2, rx, ry, ang: 0, ...(d.rect ? { shape: "r" } : {}) });
       selectOnly("a" + (ED.added.length - 1));
       msg("새 블러를 그렸어요. 기본 1초 동안 보여요 — 타임라인에서 양 끝을 끌거나 [ ] 로 기간을 맞추세요.", "ok");
     }
@@ -2111,7 +2119,8 @@ $("bReset").onclick = () => { if (sel == null) return; snapshot();
   if (String(sel).startsWith("a")) { edOf(sel).del = true; } else delete ED.segs[String(sel)]; changed(); };
 
 // ---------- 버튼·단축키 ----------
-function setTool(t) { tool = t; $("bDraw").classList.toggle("on", t === "draw"); OV.style.cursor = t === "draw" ? "crosshair" : "default"; }
+function setTool(t) { tool = t; $("bDraw").classList.toggle("on", t === "draw"); OV.style.cursor = t === "draw" || t === "rect" ? "crosshair" : "default";
+  if (t === "rect") msg("화면에서 끌어서 네모 블러를 그려요", "ok"); }
 $("bDraw").onclick = () => setTool(tool === "draw" ? null : "draw");
 $("bOutline").onclick = () => { showOutline = !showOutline; $("bOutline").classList.toggle("on", showOutline); draw(); };
 $("bPreview").onclick = () => { showPreview = !showPreview; $("bPreview").classList.toggle("on", showPreview); draw(); };
@@ -2336,6 +2345,8 @@ function onKey(ev) {
     const sp = $("speed"), i = Math.max(0, Math.min(sp.options.length - 1, sp.selectedIndex + (K === "b" ? 1 : -1)));
     sp.selectedIndex = i; V.playbackRate = +sp.value; msg(`재생 속도 ${sp.options[i].text}`); }
   else if (K === "n") setTool(tool === "draw" ? null : "draw");
+  else if (K === "r") setTool(tool === "rect" ? null : "rect");
+  else if (K === "t") gotoTC();
   else if (K === "o") $("bOutline").click();
   else if (K === "p") $("bPreview").click();
   else if (k === "<" || (k === "," && ev.shiftKey)) jumpKey(-1);
@@ -2363,7 +2374,7 @@ KEYMAP.init("review", [
   ["gohome", "블러 처음으로", "Home"], ["goend", "블러 끝으로", "End"],
   ["setstart", "시작을 재생선으로", "["], ["setend", "끝을 재생선으로", "]"],
   ["selscreen", "지금 화면의 블러 모두 선택", "A"], ["selall", "영상 전체 블러 고르기", "Ctrl+A"], ["esc", "선택 풀기", "Escape"],
-  ["del", "삭제", "Delete"], ["merge", "고른 블러 합치기", "G"], ["draw", "새 블러 그리기", "N"],
+  ["del", "삭제", "Delete"], ["merge", "고른 블러 합치기", "G"], ["draw", "새 블러 그리기", "N"], ["rect", "새 네모 블러 그리기", "R"], ["gototc", "타임코드로 찾아가기", "T"],
   ["pin", "위치 고정 / 풀기", "L"], ["bigger", "5% 크게", "="], ["smaller", "5% 작게", "-"],
   ["rotl", "5도 회전 (왼쪽)", "Q"], ["rotr", "5도 회전 (오른쪽)", "E"], ["keydel", "지금 프레임 키 지우기 (◆◇ 모두)", "K"], ["lkey", "농도 키 ◇ 찍기", "I"],
   ["mark", "지금 위치 표시 / 지우기", "M"], ["nextmark", "다음 표시로", "J"], ["prevmark", "이전 표시로", "H"],
@@ -2372,6 +2383,38 @@ KEYMAP.init("review", [
 ].map(([id, label, def]) => ({ id, label, def })));
 $("bKeys").onclick = () => KEYMAP.open();
 $("bRedo").onclick = redo;
+function setShape(sh) { const ids = selIds().filter(alive); if (!ids.length) { msg("먼저 블러를 고르세요", "bad"); return; }
+  snapshot(); for (const id of ids) { const ed = edOf(id); if (sh === "r") ed.shape = "r"; else delete ed.shape; } changed();
+  msg(`${ids.length > 1 ? `고른 블러 ${ids.length}개를` : "블러를"} ${sh === "r" ? "네모" : "타원"}로 바꿨어요`, "ok"); }
+$("bShE").onclick = () => setShape("e"); $("bShR").onclick = () => setShape("r");
+// ---------- 타임코드 (납품 파일 기준 00:00:00:00부터, 1초 30칸 논드롭) ----------
+const TCF = 30000 / 1001;
+function tcOf(g) { const N = Math.max(0, Math.round(g / MF * TCF)), ff = N % 30, t = Math.floor(N / 30);
+  const p = v => String(v).padStart(2, "0"); return `${p(Math.floor(t / 3600))}:${p(Math.floor(t / 60) % 60)}:${p(t % 60)}:${p(ff)}`; }
+function gFromTC(str) {             // "00:23:10:12", "23:10:12", "00231012" 모두 됨 → 합친 결과 위치
+  let d = String(str).trim().replace(/[;.,\s]/g, ":");
+  if (/^\d{3,8}$/.test(d)) { d = d.padStart(8, "0"); d = d.match(/../g).join(":"); }
+  const ps = d.split(":").filter(x => x !== "").map(Number); if (!ps.length || ps.some(x => !isFinite(x))) return null;
+  while (ps.length < 4) ps.unshift(0);
+  const [h, m, s_, f] = ps, N = ((h * 60 + m) * 60 + s_) * 30 + f;
+  return N * MF / TCF;
+}
+function gotoTC() {
+  if ($("tcIn")) { $("tcIn").focus(); return; }
+  const b = $("tc"), inp = document.createElement("input"); inp.id = "tcIn"; inp.value = b.textContent; inp.placeholder = "00:00:00:00";
+  inp.title = "납품 파일 타임코드 (예: 00:23:10:12) 치고 Enter · Esc 닫기"; inp.style.cssText = "width:118px;font:inherit;font-weight:700;background:#0c0a09;color:#fde047;border:1px solid var(--acc);border-radius:6px;padding:1px 6px";
+  b.style.display = "none"; b.after(inp); inp.focus(); inp.select();
+  const close = () => { inp.remove(); b.style.display = ""; };
+  inp.addEventListener("keydown", e => { e.stopPropagation();
+    if (e.key === "Escape") close();
+    if (e.key === "Enter") { const g = gFromTC(inp.value); close();
+      if (g == null) { msg("타임코드를 00:23:10:12 처럼 적어 주세요", "bad"); return; }
+      if (g > GN) { msg(`영상이 그보다 짧아요 (끝: ${tcOf(GN)})`, "bad"); return; }
+      V.pause(); goG(Math.min(GN - 1e-6, g)); msg(`타임코드 ${tcOf(g)} 로 왔어요`, "ok"); } });
+  inp.addEventListener("blur", () => setTimeout(close, 150));
+}
+$("tc").style.cursor = "pointer"; $("tc").title = "납품 파일 타임코드 (00:00:00:00부터) — 누르거나 T: 타임코드 쳐서 찾아가기";
+$("tc").onclick = gotoTC;
 // ---------- 컷 편집 먼저: 다 자른 뒤 이대로 블러·자막 만들기 ----------
 function editMode() {
   $("bGen").style.display = ""; $("bRender").textContent = "컷만 반영해 저장"; $("bRender").classList.remove("main");
@@ -2497,6 +2540,9 @@ const ACT = {                       // [이름, 실행, 단축키 id(보여 주�
   preview: ["흐림 미리보기", () => $("bPreview").click(), "preview", () => showPreview],
   accClose: ["오른쪽 칸 모두 접기", () => accAll(false)], accOpenAll: ["오른쪽 칸 모두 펴기", () => accAll(true)],
   draw: ["새 블러 그리기", () => setTool(tool === "draw" ? null : "draw"), "draw", () => tool === "draw"],
+  rect: ["새 네모 블러 그리기", () => setTool(tool === "rect" ? null : "rect"), "rect", () => tool === "rect"],
+  shapeR: ["고른 블러를 네모로", () => setShape("r")], shapeE: ["고른 블러를 타원으로", () => setShape("e")],
+  gototc: ["타임코드로 찾아가기", gotoTC, "gototc"],
   lkey: ["◇ 농도 키 찍기", lkeyHere, "lkey"], keydel: ["◆◇ 이 프레임 키 지우기", delKeysHere, "keydel"],
   lkeyAll: ["◇ 농도 키 모두 지우기", () => $("bLKeyAll").click()], keyAll: ["◆ 움직임 키 모두 지우기", () => $("bKeyAll").click()],
   hide: ["표시(M) 사이 안 보이게", hideBetweenMarks], pin: ["📌 위치 고정 / 풀기", togglePin, "pin"],
@@ -2520,8 +2566,8 @@ for (const z of [1, 1.25, 1.5, 1.75, 2]) ACT["tz" + z] = [`작업바 크기 ${z 
 const MENUS = {
   file: ["save", "-", "render", "subs", "-", "reset"],
   edit: ["undo", "redo", "-", "selall", "selscreen", "esc", "-", "del", "merge", "-", "mark", "nextmark", "prevmark", "-", "cut", "ins", "dissolve", "fadeOut", "fadeIn", "volDn", "volUp", "volMute"],
-  view: ["tear", "-", "outline", "preview", "-", "tz1", "tz1.25", "tz1.5", "tz1.75", "tz2", "-", "accClose", "accOpenAll"],
-  blur: ["draw", "-", "lkey", "keydel", "hide", "-", "copykey", "pastekey", "delSelKeys", "delMarkKeys", "delSelAllKeys", "-", "fOp", "fBlur", "fFea", "fScale", "-", "prevkey", "nextkey", "-", "pin", "setstart", "setend", "-", "bigger", "smaller", "wholeUp", "wholeDn", "allUp", "allDn", "-", "lkeyAll", "keyAll", "resetBlur"],
+  view: ["gototc", "-", "tear", "-", "outline", "preview", "-", "tz1", "tz1.25", "tz1.5", "tz1.75", "tz2", "-", "accClose", "accOpenAll"],
+  blur: ["draw", "rect", "shapeR", "shapeE", "-", "lkey", "keydel", "hide", "-", "copykey", "pastekey", "delSelKeys", "delMarkKeys", "delSelAllKeys", "-", "fOp", "fBlur", "fFea", "fScale", "-", "prevkey", "nextkey", "-", "pin", "setstart", "setend", "-", "bigger", "smaller", "wholeUp", "wholeDn", "allUp", "allDn", "-", "lkeyAll", "keyAll", "resetBlur"],
   set: ["keys", "cmd"],
 };
 function focusIn(k, id) {           // 그 상자를 펴고 숫자 칸에 바로 입력 (블러를 먼저 골라야 함)
@@ -2558,7 +2604,7 @@ function ctxMenu(ev, id) {          // 오른쪽 클릭: 블러 위면 그 블�
   if (id != null && !isSel(id)) { selectOnly(id); drawTL(); draw(); updSide(); }
   const ids = id != null || selSet.size
     ? ["lkey", "keydel", "hide", "-", "copykey", "pastekey", ...(KSEL.size ? ["delSelKeys"] : []), "-", "pin", "setstart", "setend", "-", ...(selSet.size > 1 ? ["merge"] : []), "resetBlur", "del"]
-    : ["draw", "mark", "selscreen", "selall", "-", "cut"];
+    : ["draw", "rect", "mark", "selscreen", "selall", "-", "cut", "gototc"];
   const head = id != null || sel != null ? `<div class="cmh">${String(sel).startsWith("a") ? "새로 그린 블러" : "블러 #" + sel}${selSet.size > 1 ? ` 외 ${selSet.size - 1}개` : ""} · 프레임 ${cur}</div>` : `<div class="cmh">프레임 ${cur}</div>`;
   showPop("cm", head + menuHTML(ids), ev.clientX + 2, ev.clientY + 2);
 }
