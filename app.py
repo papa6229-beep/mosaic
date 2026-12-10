@@ -3483,6 +3483,12 @@ def _fix_one(d, job, burn=False, times=None, sub=False):
         info_, fmt_, enc_, _, genc_, D_, ofr_ = _save_enc(r["src"])
         cutedit.apply(op, cut, n, D_, ofr_, enc_, fmt_, r["W"], r["H"], info_, job, _run_prog, hw=bool(genc_) and _hw_for(r["src"]))
         times["cut_edit"] = round(time.time() - t1, 1)
+    if not sub and os.environ.get("MOSAIC_DELIVER") != "0":   # 마지막: 무조건 납품 형식(MXF · MPEG-2 HD)으로 (작업 영상이 mp4·mov여도)
+        import deliver
+        t1 = time.time()
+        op = deliver.make(op, job, _run_prog)
+        times.update(out_fmt=deliver.FMT_NOTE, out_path=op, deliver=round(time.time() - t1, 1))
+        _note_out(d, op)
     _note_cut(d, op, edit_on)
     if sub:
         return op
