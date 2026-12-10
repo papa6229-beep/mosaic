@@ -325,6 +325,9 @@ class ProxyWriter:
         return False
 
 
+ANA_GOP = 15      # 분석용 사본의 키 간격: 짧게 해서 검수 화면 미리보기로도 씀 (재생선을 옮길 때 바로 그 장면이 나오게)
+
+
 class AnaWriter(ProxyWriter):
     """4K 같은 큰 영상: 위치 찾기 때 그래픽카드가 1080p로 줄여 푼 프레임을 '분석용 사본'으로 같이 저장 (색 변환 없이 그대로, 거의 손실 없는 화질).
     훑기와 저장 단계의 블러 재료 계산은 4K 원본을 다시 풀지 않고 이 사본을 읽음 → 4K 원본 풀기가 4번 → 2번"""
@@ -337,7 +340,7 @@ class AnaWriter(ProxyWriter):
         tags = (["-colorspace", cs] if info.get("matrix_tagged") else []) + ["-color_range", "tv"]
         self.p = subprocess.Popen([ffmpeg_exe(), "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "yuv420p",
                                    "-s", f"{W}x{H}", "-r", fps_str, "-i", "-",
-                                   "-c:v", "libx264", "-preset", "superfast", "-crf", "17", "-g", "60", "-pix_fmt", "yuv420p",
+                                   "-c:v", "libx264", "-preset", "superfast", "-crf", "17", "-g", str(ANA_GOP), "-pix_fmt", "yuv420p",
                                    *tags, "-threads", "6", "-an", path + ".part.mp4"],
                                   stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
         self.ok = True
@@ -388,7 +391,7 @@ def _finish_ana(ana, d, n2):
         return False
     try:
         if ana.close() and _count_frames(os.path.join(d, "ana.mp4")) == n2:
-            json.dump({"n": n2, "W": ana.w, "H": ana.h}, open(os.path.join(d, "ana.json"), "w"))
+            json.dump({"n": n2, "W": ana.w, "H": ana.h, "g": ANA_GOP}, open(os.path.join(d, "ana.json"), "w"))
             return True
         print("  분석용 사본을 못 만들어서 원본을 직접 풀어요", flush=True)
     except Exception:
@@ -1738,7 +1741,8 @@ def run_job(jid, src, params):
                 job["det_how"] = (job.get("det_how") or "").replace("영상 풀기 그래픽카드", "영상 풀기 CPU")
             if n2 <= 0:
                 raise RuntimeError("영상을 한 장도 읽지 못했어요 — 영상 파일이 열리는지 확인해 주세요")
-            _finish_ana(ana, os.path.join(JOBS, jid), n2)
+            if _finish_ana(ana, os.path.join(JOBS, jid), n2):   # 4K: 검수 화면 미리보기를 1080p 고화질 사본으로 (소리 붙이기는 뒤에서)
+                _start_hq(jid, src, os.path.join(JOBS, jid))
             subs_later = False
             if params.get("subs") == "1":                   # 자막은 그래픽카드가 비는 지금부터 뒤에서 같이 만듦
                 if _mem_free_gb() >= 12:
@@ -3018,6 +3022,23 @@ def _audio_job(jid, src, px, dst):
         audio_state[jid] = -1
 
 
+def _hq_ok(d):
+    """검수 화면용 고화질(1080p) 미리보기로 쓸 수 있는 분석용 사본이 있는지 (키 간격이 짧게 만들어진 것만 — 예전 것은 옮길 때 늦어서 안 씀)"""
+    try:
+        a = json.load(open(os.path.join(d, "ana.json")))
+        return int(a.get("g", 999)) <= 15 and os.path.exists(os.path.join(d, "ana.mp4"))
+    except Exception:
+        return False
+
+
+def _start_hq(jid, src, d):
+    """분석용 사본(1080p, 거의 원본 화질)에 원본 소리를 붙여 검수 미리보기(proxy_hq.mp4)로 만듦 — 영상은 그대로 복사라 금방"""
+    if not _hq_ok(d) or os.path.exists(os.path.join(d, "proxy_hq.mp4")) or (jid + ":hq") in audio_state:
+        return
+    audio_state[jid + ":hq"] = 0
+    threading.Thread(target=_audio_job, args=(jid + ":hq", src, os.path.join(d, "ana.mp4"), os.path.join(d, "proxy_hq.mp4")), daemon=True).start()
+
+
 def _has_edits(d):
     """검수에서 실제로 고친 게 있는지 (검수 화면을 열기만 해도 빈 고침 파일이 생겨서 파일이 있는지만으로는 안 됨)"""
     try:
@@ -3081,6 +3102,11 @@ def review_video_status(jid):
         return jsonify(ready=False, pct=proxy_state.get(key, 0), failed=proxy_state.get(key) == -1 and not _proxy_busy.get(key))
     if not _need_proxy(r["src"], r.get("H")):
         return jsonify(ready=True, audio="ok")
+    if os.path.exists(os.path.join(d, "proxy_hq.mp4")):
+        return jsonify(ready=True, audio="ok", hq=True)
+    _start_hq(jid, r["src"], d)
+    if _hq_ok(d) and audio_state.get(jid + ":hq") == -1:      # 원본에 소리가 없음 → 고화질 사본 그대로
+        return jsonify(ready=True, audio="none", hq=True)
     pav, px = os.path.join(d, "proxy_av.mp4"), os.path.join(d, "proxy.mp4")
     if os.path.exists(pav):
         return jsonify(ready=True, audio="ok")
@@ -3104,7 +3130,8 @@ def review_video(jid):
     if request.args.get("blur") and os.path.exists(os.path.join(d, "proxy_blur.mp4")):
         return send_file(os.path.join(d, "proxy_blur.mp4"), conditional=True, mimetype="video/mp4")
     if _need_proxy(r["src"], r.get("H")):
-        for nm in ("proxy_av.mp4", "proxy.mp4"):
+        hq = ["proxy_hq.mp4"] + (["ana.mp4"] if _hq_ok(d) and audio_state.get(jid + ":hq") == -1 else [])
+        for nm in hq + ["proxy_av.mp4", "proxy.mp4"]:
             px = os.path.join(d, nm)
             if os.path.exists(px):
                 return send_file(px, conditional=True, mimetype="video/mp4")

@@ -27,7 +27,7 @@
   #tear{display:none!important;align-items:center;gap:8px;height:22px;padding:0 10px;margin-bottom:4px;border-radius:6px;background:var(--panel);color:var(--sub);font-size:12px;cursor:grab;user-select:none;touch-action:none;line-height:1}
   #tear:active{cursor:grabbing}
   #tear.out{background:var(--acc);color:#1a120a}
-  #tearPh{display:none;align-items:center;justify-content:center;gap:10px;min-height:120px;border:1px dashed var(--line,#444);border-radius:8px;color:var(--sub);font-size:14px}
+  #tearPh{display:none;align-items:center;justify-content:center;gap:10px;min-height:60px;border:1px dashed var(--line,#444);border-radius:8px;color:var(--sub);font-size:14px}
   .ctl{display:flex;align-items:center;gap:5px;margin-top:5px;flex-wrap:wrap}
   .ctl button{padding:4px 10px}
   .ctl .tc{font-variant-numeric:tabular-nums;margin-left:8px;color:var(--sub)}
@@ -90,6 +90,7 @@
   <button id="bOutline" class="on" title="모든 블러의 테두리를 보여요 (O)">테두리 보기</button>
   <button id="bPreview" class="on" title="고친 결과를 화면에 흐림으로 미리 보여요 (P)">흐림 미리보기</button>
   <button id="bUndo" title="되돌리기 (Ctrl+Z)">↶ 되돌리기</button>
+  <button id="bTear" title="영상 화면만 따로 창으로 띄워요 — 듀얼 모니터로 옮겨 크게 보거나 F로 전체 화면. 다시 누르거나 그 창을 닫으면 작업창으로 돌아와요">🗗 영상 따로 띄우기</button>
   <a id="toSubs" href="#" target="_blank" style="color:var(--acc);text-decoration:none;border:1px solid var(--acc);border-radius:8px;padding:6px 11px">자막 편집 →</a>
   <button id="bResetAll" title="검수에서 고친 블러·표시를 모두 지우고 처음 만든 상태로">처음 상태로</button>
   <button id="bWf" title="이 작업(블러·자막·컷 편집)을 작업 파일로 저장해요. 공유 폴더(NAS)를 정해 뒀으면 거기에, 아니면 내려받기로. 영상은 안 들어가요">작업 파일 저장</button>
@@ -119,6 +120,7 @@
       <span class="muted" title="타임라인 보기 범위">보기 범위</span>
       <button id="bZin" title="타임라인 크게 (자세히)">＋</button><button id="bZout" title="타임라인 작게 (넓게)">－</button>
       <span class="muted" id="zlab" style="min-width:42px"></span>
+      <select id="tzSel" title="아래 작업바(타임라인) 크기 — 이 컴퓨터에 기억돼요"><option value="1">작업바 100%</option><option value="1.25">작업바 125%</option><option value="1.5">작업바 150%</option><option value="1.75">작업바 175%</option><option value="2">작업바 200%</option></select>
       <button id="bPrevSeg" title="이전 블러 구간 ( , )">◀ 이전 구간</button><button id="bNextSeg" title="다음 블러 구간 ( . )">다음 구간 ▶</button>
     </div>
     <div id="tlwrap">
@@ -605,6 +607,8 @@ function draw() {
 // ---------- 타임라인 ----------
 const OVW = $("ovw"), TL = $("tl"), wctx = OVW.getContext("2d"), tctx = TL.getContext("2d");
 const OVH = 28;
+let TZ = 1;                         // 작업바(아래 타임라인) 크기 배율 — 이 PC에 기억 (필요한 사람만 키움)
+try { TZ = Math.min(2.5, Math.max(1, +localStorage.getItem("mosaicTZ") || 1)); } catch (e) {}
 let rows = [], lane = {};
 let REAL = new Set();               // 실제로 화면에 그려지는 구간만 (계획에서 빠진 빈 구간은 타임라인에 안 보임)
 function allBars() {                // 지금 보이는 블러 구간 전부 [id, 시작, 끝]
@@ -630,14 +634,14 @@ function clampView() { tlSpan = Math.max(30, Math.min(GN, tlSpan)); tlStart = Ma
 function drawTL() {
   if (!M) return;
   clampView();
-  const dpr = devicePixelRatio, w = TL.getBoundingClientRect().width;
+  const dpr = devicePixelRatio, wc = TL.getBoundingClientRect().width, w = wc / TZ;   // w = 작업바 크기 배율을 뺀 그리기 폭
   buildRows();
   const h = Math.max(1, rows.length) * ROWH + 18;
-  TL.style.height = h + "px"; TL.width = w * dpr; TL.height = h * dpr;
-  if (h !== lastTLH) { lastTLH = h; requestAnimationFrame(() => { if (fitV()) fit(); }); }   // 블러 줄 수가 바뀌면 영상 크기 다시 맞춤
-  OVW.width = w * dpr; OVW.height = OVH * dpr;
+  TL.style.height = h * TZ + "px"; TL.width = wc * dpr; TL.height = h * TZ * dpr;
+  if (h * TZ !== lastTLH) { lastTLH = h * TZ; requestAnimationFrame(() => { if (fitV()) fit(); }); }   // 블러 줄 수가 바뀌면 영상 크기 다시 맞춤
+  OVW.style.height = OVH * TZ + "px"; OVW.width = wc * dpr; OVW.height = OVH * TZ * dpr;
   // 전체 보기
-  wctx.setTransform(dpr, 0, 0, dpr, 0, 0); wctx.clearRect(0, 0, w, OVH);
+  wctx.setTransform(dpr * TZ, 0, 0, dpr * TZ, 0, 0); wctx.clearRect(0, 0, w, OVH);
   wctx.fillStyle = "#1c1917"; wctx.fillRect(0, 0, w, OVH);
   if (!PIECES.length) buildPieces();
   const fxG = g => g / GN * w, fx = f => fxG(toG(f));
@@ -662,7 +666,7 @@ function drawTL() {
   const insGhostG = () => drag.at >= MM().n ? GN : toG(drag.at, MAIN);
   if (drag && (drag.type === "tlIns" || drag.type === "ovwIns" || drag.type === "trkIns") && drag.moved && drag.at != null) { const x = fxG(insGhostG()); wctx.fillStyle = "#4ade80"; wctx.fillRect(x - 2, 0, 4, OVH); }
   // 자세히 보기
-  tctx.setTransform(dpr, 0, 0, dpr, 0, 0); tctx.clearRect(0, 0, w, h);
+  tctx.setTransform(dpr * TZ, 0, 0, dpr * TZ, 0, 0); tctx.clearRect(0, 0, w, h);
   const txG = g => (g - tlStart) / tlSpan * w, tx = f => txG(toG(f)), txM = f => txG(toG(f, MAIN));
   tctx.fillStyle = "#57534e"; tctx.font = "12px sans-serif";
   const step = niceStep(tlSpan / MF / 8);
@@ -724,9 +728,9 @@ function drawTL() {
     tctx.fillStyle = "#4ade80"; tctx.fillRect(lx, 14, tw, 18); tctx.fillStyle = "#052e16"; tctx.fillText(lab, lx + 6, 27);
   }
   if (drag && drag.type === "tlBox" && drag.moved) {                   // 상자 선택
-    const x0 = Math.min(drag.x0, drag.x1), y0 = Math.min(drag.y0, drag.y1);
-    tctx.fillStyle = "rgba(56,189,248,.15)"; tctx.fillRect(x0, y0, Math.abs(drag.x1 - drag.x0), Math.abs(drag.y1 - drag.y0));
-    tctx.strokeStyle = "#38bdf8"; tctx.lineWidth = 1; tctx.setLineDash([4, 3]); tctx.strokeRect(x0, y0, Math.abs(drag.x1 - drag.x0), Math.abs(drag.y1 - drag.y0)); tctx.setLineDash([]);
+    const x0 = Math.min(drag.x0, drag.x1) / TZ, y0 = Math.min(drag.y0, drag.y1) / TZ, bw = Math.abs(drag.x1 - drag.x0) / TZ, bh = Math.abs(drag.y1 - drag.y0) / TZ;
+    tctx.fillStyle = "rgba(56,189,248,.15)"; tctx.fillRect(x0, y0, bw, bh);
+    tctx.strokeStyle = "#38bdf8"; tctx.lineWidth = 1; tctx.setLineDash([4, 3]); tctx.strokeRect(x0, y0, bw, bh); tctx.setLineDash([]);
   }
   if (drag && (drag.type === "tlStart" || drag.type === "tlEnd") && sel != null) {   // 끌고 있는 끝의 시간 표시
     const gx = tx(drag.cur0); tctx.strokeStyle = "#4ade80"; tctx.lineWidth = 1.5; tctx.setLineDash([4, 3]);   // 처음 재생선 자리
@@ -759,9 +763,9 @@ function ownerSet(o, kept) {                 // 남는 구간으로 빼는 구�
 function pieceEdgeVal(p, side) { const v = side === "L" ? p.la : p.lb; return p.kind === "m" ? v : v / p.fps; }   // 그 조각 끝의 값 (본편 = 프레임, 끼워 넣은 영상 = 초)
 function drawTrk() {
   if (!M) return;
-  const dpr = devicePixelRatio, w = TRK.getBoundingClientRect().width, h = TRH * 2 + 4;
-  TRK.width = w * dpr; TRK.height = h * dpr;
-  const x_ = kctx; x_.setTransform(dpr, 0, 0, dpr, 0, 0); x_.clearRect(0, 0, w, h);
+  const dpr = devicePixelRatio, wc = TRK.getBoundingClientRect().width, w = wc / TZ, h = TRH * 2 + 4;
+  TRK.style.height = h * TZ + "px"; TRK.width = wc * dpr; TRK.height = h * TZ * dpr;
+  const x_ = kctx; x_.setTransform(dpr * TZ, 0, 0, dpr * TZ, 0, 0); x_.clearRect(0, 0, w, h);
   const txG = g => (g - tlStart) / tlSpan * w;
   x_.fillStyle = "#1f1b19"; x_.fillRect(0, 0, w, TRH); x_.fillStyle = "#26221f"; x_.fillRect(0, TRH + 2, w, TRH);
   const label = (s, x0, x1, y, col) => { x_.save(); x_.beginPath(); x_.rect(x0, y, Math.max(0, x1 - x0), TRH); x_.clip(); x_.fillStyle = col; x_.font = "bold 12px sans-serif"; x_.fillText(s, Math.max(0, x0) + 8, y + 18); x_.restore(); };
@@ -788,7 +792,7 @@ function drawTrk() {
   x_.fillStyle = "#fafaf9"; x_.fillRect(txG(toG(cur)) - 1, 0, 2, h);
 }
 function trkHit(ev) {                         // → { g, row: 0 위 / 1 아래, p: 그 자리 조각, edge: { side, p } 조각 끝 (끌면 자르기·되살리기) }
-  const r = TRK.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top, g = tlStart + x / r.width * tlSpan;
+  const r = TRK.getBoundingClientRect(), x = ev.clientX - r.left, y = (ev.clientY - r.top) / TZ, g = tlStart + x / r.width * tlSpan;
   const row = y < TRH + 1 ? 0 : 1, want = row === 0 ? "i" : "m";
   const p = PIECES.find(q => g >= q.g0 && g < q.g1 && q.kind === want) || null;
   let edge = null, bd = 7;
@@ -1487,7 +1491,7 @@ function cutEdgeAt(ev) {                     // (예전 방식: 빼는 구간이
 }
 function tlG(ev) { const r = TL.getBoundingClientRect(); return tlStart + (ev.clientX - r.left) / r.width * tlSpan; }   // 합친 결과 위치
 function tlFrame(ev) { return toLc(tlG(ev)); }      // 지금 조각의 프레임
-function tlRow(ev) { const r = TL.getBoundingClientRect(); return Math.floor((ev.clientY - r.top - 14) / ROWH); }
+function tlRow(ev) { const r = TL.getBoundingClientRect(); return Math.floor(((ev.clientY - r.top) / TZ - 14) / ROWH); }
 function tlEdgeAt(ev) {             // 막대 끝(기간 바꾸는 손잡이) 위인지
   const f = tlFrame(ev), ri = tlRow(ev), r = TL.getBoundingClientRect(), pxf = tlSpan / r.width;
   let best = null;
@@ -1517,8 +1521,8 @@ TL.addEventListener("pointerdown", ev => {
   if (sel != null) {                                   // ◆ 키프레임: 누르면 그 프레임으로, 좌우로 끌면 시점 이동
     const ed = String(sel).startsWith("a") ? ED.added[+String(sel).slice(1)] : segEd(sel);
     if (ed && rowOf(sel) === ri) {
-      const yy = ev.clientY - r.top - (16 + ri * ROWH), low = yy > (ROWH - 4) / 2 + 2;   // 아래쪽 = ◇ 농도 키, 가운데 = ◆ 움직임 키
-      const kl = (ed.lkeys || []).find(k => Math.abs(f - (k.f + 0.5)) < Math.max(7 * pxf, 0.75)), km = (ed.keys || []).find(k => Math.abs(f - (k.f + 0.5)) < Math.max(9 * pxf, 0.75));   // 많이 늘려 봐도 키를 잡을 수 있게
+      const yy = (ev.clientY - r.top) / TZ - (16 + ri * ROWH), low = yy > (ROWH - 4) / 2 + 2;   // 아래쪽 = ◇ 농도 키, 가운데 = ◆ 움직임 키
+      const kl = (ed.lkeys || []).find(k => Math.abs(f - (k.f + 0.5)) < Math.max(7 * TZ * pxf, 0.75)), km = (ed.keys || []).find(k => Math.abs(f - (k.f + 0.5)) < Math.max(9 * TZ * pxf, 0.75));   // 많이 늘려 봐도 키를 잡을 수 있게
       const pick = kl && (low || !km) ? ["lkeys", kl] : km ? ["keys", km] : null;
       if (pick) { snapshot(); V.pause(); setFrame(pick[1].f); drag = { type: "tlKey", arr: pick[0], key: pick[1], moved: false }; return; }
     }
@@ -1588,7 +1592,7 @@ TL.addEventListener("pointerup", () => {
     if (!d.moved) { if (d.hit != null) toggleSel(d.hit); }
     else {
       const r = TL.getBoundingClientRect(), fA = toLc(tlStart + Math.min(d.x0, d.x1) / r.width * tlSpan), fB = toLc(tlStart + Math.max(d.x0, d.x1) / r.width * tlSpan);
-      const rA = Math.floor((Math.min(d.y0, d.y1) - 14) / ROWH), rB = Math.floor((Math.max(d.y0, d.y1) - 14) / ROWH);
+      const rA = Math.floor((Math.min(d.y0, d.y1) / TZ - 14) / ROWH), rB = Math.floor((Math.max(d.y0, d.y1) / TZ - 14) / ROWH);
       for (const [id, a, b] of allBars()) { const ri = rowOf(id); if (ri >= rA && ri <= rB && b + 1 >= fA && a <= fB) addSel(id); }
     }
     drawTL(); draw(); updSide(); return;
@@ -1621,7 +1625,7 @@ function ovwClick(g, ev) {          // 그 위치로 이동 (다른 조각이면
   const pp = pieceAtG(g); if (!pp) return;
   if (pp.ctx !== CJ) { selectOnly(null); enterPiece(pp, localIn(pp, g)); return; }
   const f = localIn(pp, g); setFrame(f);
-  const r = OVW.getBoundingClientRect(), y = ev.clientY - r.top, tol = 3 / r.width * GN;
+  const r = OVW.getBoundingClientRect(), y = (ev.clientY - r.top) / TZ, tol = 3 / r.width * GN;
   if (y >= 6 && y <= OVH - 6) {
     const hits = allBars().filter(([, a, b]) => f >= a - tol && f <= b + 1 + tol).map(x => x[0]);
     if (hits.length) { selectOnly(hits[0]); hits.slice(1).forEach(addSel); drawTL(); draw(); updSide(); }
@@ -1908,6 +1912,8 @@ $("bB1s").onclick = () => stepL(-Math.round(M.fps));
 $("bF1s").onclick = () => stepL(Math.round(M.fps));
 $("speed").onchange = () => V.playbackRate = +$("speed").value;
 $("bZin").onclick = () => zoom(1 / 1.5); $("bZout").onclick = () => zoom(1.5);
+$("tzSel").value = String(TZ);
+$("tzSel").onchange = () => { TZ = +$("tzSel").value; try { localStorage.setItem("mosaicTZ", TZ); } catch (e) {} $("tzSel").blur(); drawTL(); requestAnimationFrame(fit); };
 
 $("bPrevSeg").onclick = () => jumpSeg(-1); $("bNextSeg").onclick = () => jumpSeg(1);
 function jumpSeg(dir) {
@@ -1930,11 +1936,11 @@ function detach(sx, sy) {
   const pw = window.open("/viewer", "mosaicView_" + JID, `popup,width=${w},height=${h},left=${L},top=${T}`);
   if (!pw) { msg("브라우저가 새 창을 막았어요 — 주소창 오른쪽의 팝업 차단 표시를 눌러 '항상 허용'으로 바꾼 뒤 다시 해 주세요", "bad"); return; }
   PW = pw;
-  $("tear").style.display = "none"; $("tearPh").style.display = "flex";
+  $("tear").style.display = "none"; $("tearPh").style.display = "flex"; tearBtn();
   const build = () => {                            // 새 창이 다 열리면 영상 화면을 그리로 옮김
     let ok = false;
     try { ok = pw.location.pathname === "/viewer" && pw.document.readyState === "complete"; } catch (e) {}
-    if (pw.closed) { PW = null; $("tear").style.display = ""; $("tearPh").style.display = "none"; return; }
+    if (pw.closed) { PW = null; $("tear").style.display = ""; $("tearPh").style.display = "none"; tearBtn(); return; }
     if (!ok) return setTimeout(build, 30);
     const d = pw.document;
     d.title = "영상 화면 — " + (M.name || "");
@@ -1962,6 +1968,7 @@ function detach(sx, sy) {
     if (window.getScreenDetails) getScreenDetails().then(() => { try { pw.moveTo(L, T); } catch (e) {} }).catch(() => {});
   } catch (e) {}
 }
+function tearBtn() { const on = !!(PW && !PW.closed); $("bTear").textContent = on ? "⧉ 영상 작업창으로 다시 붙이기" : "🗗 영상 따로 띄우기"; $("bTear").classList.toggle("on", on); }
 function reloadHere(playing) {       // 영상 화면을 다른 창으로 옮기면 브라우저가 영상을 처음부터 다시 불러옴 → 보던 프레임·재생 상태로 되돌림
   const f = cur;
   V.addEventListener("loadeddata", () => { setFrame(f); if (playing) V.play().catch(() => {}); fit(); }, { once: true });
@@ -1978,7 +1985,7 @@ function dock() {
     $("tearPh").before(document.adoptNode(st));
     reloadHere(playing);
   }
-  $("tear").style.display = ""; $("tearPh").style.display = "none";
+  $("tear").style.display = ""; $("tearPh").style.display = "none"; tearBtn();
   try { if (!pw.closed) pw.close(); } catch (e) {}
   vMaxH = 0; requestAnimationFrame(fit);
 }
@@ -1991,6 +1998,7 @@ function dock() {
   T.addEventListener("pointercancel", () => { td = null; T.classList.remove("out"); });
   T.addEventListener("dblclick", () => detach(screenX + outerWidth + 200, screenY + 80));
   $("bDock").onclick = dock;
+  $("bTear").onclick = () => { if (PW && !PW.closed) dock(); else detach(screenX + outerWidth + 200, screenY + 80); };
   window.addEventListener("pagehide", () => { try { PW && PW.close(); } catch (e) {} });
 }
 // ---------- 방향키로 프레임을 옮기면 옮긴 구간의 소리를 들려줌 ----------
