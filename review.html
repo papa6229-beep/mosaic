@@ -102,6 +102,7 @@
   .cutl .it .st{font-size:12px;color:var(--sub);margin-left:4px}
   .cutl .it button.ed{padding:4px 8px;border-color:#22c55e;color:#86efac}
   .cutl .it.fade button.go{border-color:#a78bfa;color:#c4b5fd}
+  .cutl .it.dis button.go{border-color:#f0abfc;color:#f5d0fe}
   .cutl .it.fd{padding-left:14px;gap:4px}.cutl .it.fd select{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:6px;font-size:13px}
   #insBox{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;margin-top:6px}
   #insBox select,#insBox input[type=text]{width:100%;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:5px 6px;font:inherit;font-size:14px}
@@ -201,6 +202,7 @@
     <div class="ac" data-k="cut" id="cutSec"><div class="at">컷 편집 <span class="as" id="sumCut"></span></div><div class="ab">
     <div class="row"><button id="bCut" title="누른 곳부터 한 번 더 누른 곳까지 결과 영상에서 빼요 (X)">✂ 여기서부터 빼기 (X)</button></div>
     <div class="row"><button id="bIns" title="오프닝·클로징·중간 영상이나 다른 작업 결과물을 끼워 넣어요">＋ 영상 끼워 넣기</button></div>
+    <div class="row"><label style="min-width:0">디졸브</label><input type="number" class="pct" id="nDisF" min="1" max="300" value="15"><span class="muted">프레임</span><button id="bDis" title="재생선에서 가장 가까운 붙는 자리(뺀 자리·끼워 넣은 영상 앞뒤)에 걸어요. 앞 장면이 사라지면서 뒤 장면이 겹쳐 나타나고, 겹치는 만큼 뒤쪽이 앞으로 당겨져요 (소리도 같이 겹침)">⧓ 가까운 붙는 자리에</button></div>
     <div class="row"><label style="min-width:0">화면 페이드</label><select id="fadeC" title="페이드 색"><option value="black">검정</option><option value="white">흰색</option></select>
       <span class="qi" title="M으로 두 곳을 표시하고 그 사이에 재생선을 둔 뒤 누르세요. 그 사이에서 화면이 서서히 검정(흰색)으로 사라지거나, 검정(흰색)에서 서서히 나타나요. 끼워 넣은 영상은 아래 목록에서 앞·뒤 페이드를 따로 정해요">?</span></div>
     <div class="row"><button id="bFadeOut" title="M 두 곳 사이에서 화면이 서서히 사라져요 (페이드 아웃)">◐ M 사이 서서히 사라지기</button><button id="bFadeIn" title="M 두 곳 사이에서 화면이 서서히 나타나요 (페이드 인)">◑ M 사이 서서히 나타나기</button></div>
@@ -585,6 +587,7 @@ function draw() {
     octx.drawImage(blurC, ox, oy, M.W * s, M.H * s);
     }
   }
+  disOverlay(ox, oy, s);                              // 디졸브: 겹치는 동안 다음 장면을 서서히 겹쳐 보여 줌
   { const fa = fadeAt(toG(cur) / MF);                // 화면 페이드 (수정본과 같은 진하기)
     if (fa && fa.a > 0) { octx.fillStyle = (fa.c === "white" ? "rgba(255,255,255," : "rgba(0,0,0,") + fa.a.toFixed(3) + ")"; octx.fillRect(ox, oy, M.W * s, M.H * s); } }
   if (mode && es.length) {
@@ -735,6 +738,11 @@ function drawTL() {
   for (const [k, st] of Object.entries(SEG)) { if (!st || !REAL.has(+k)) continue; const ed = segEd(+k) || {}; if (ed.del) continue;
     bar(+k, ed.start ?? st.start, ed.end ?? st.end, Object.keys(ed).length ? "#d97706" : "#a8a29e"); }
   ED.added.forEach((ad, k) => { if (!ad.del) bar("a" + k, ad.start, ad.end, "#84cc16"); });
+  for (const q of PIECES) { if (!(q.ov > 0)) continue;   // 디졸브: 겹치는 자리에 X자 띠
+    const x0 = txG(q.g0), x1 = txG(q.g0 + q.ov); if (x1 < 0 || x0 > w) continue;
+    tctx.fillStyle = "rgba(240,171,252,.25)"; tctx.fillRect(x0, 1, Math.max(2, x1 - x0), 12);
+    tctx.strokeStyle = "#f0abfc"; tctx.lineWidth = 1.5; tctx.beginPath(); tctx.moveTo(x0, 1); tctx.lineTo(x1, 13); tctx.moveTo(x0, 13); tctx.lineTo(x1, 1); tctx.stroke();
+  }
   for (const f of fadeList()) {                     // 화면 페이드: 위 시간 줄에 색 띠 (서서히 진해지는 쪽으로)
     const x0 = txG(f.s0 * MF), x1 = txG(f.s1 * MF); if (x1 < 0 || x0 > w) continue;
     const col = f.c === "white" ? "255,255,255" : "0,0,0", gr = tctx.createLinearGradient(x0, 0, Math.max(x0 + 1, x1), 0);
@@ -1199,16 +1207,23 @@ function buildPieces() {                     // 합친 결과 순서: 본편 구
   const over = ins.filter(x => x.it.mode === "over").map(x => [Math.max(0, Math.min(mm.n, x.it.at)), Math.min(mm.n, x.it.at + x.m.len)]);   // 덮어쓰기: 그 자리부터 영상 길이만큼 본편을 가림
   const mainKept = keptOf([...CUT().cuts.map(([a, b]) => [a, b + 1]), ...over], mm.n);
   const P = [], SM = []; let g = 0, pos = 0;
+  const DIS = CUT().dis || {};
+  const push = q => {                        // 조각을 붙임 — 앞 조각과의 붙는 자리에 디졸브가 있으면 그만큼 겹쳐서(앞으로 당겨서)
+    const len = q.g1 - q.g0, pv = P[P.length - 1]; q.ov = 0; q.ovl = 0;
+    if (pv) { const key = jointKey(pv, q), d = Math.round(+(DIS[key] || 0) * MF);
+      if (d > 0) { const dg = Math.max(0, Math.min(d, pv.g1 - pv.g0 - 1, len - 1)); q.ov = dg; q.ovl = Math.round(dg * q.fps / MF); q.g0 -= dg; q.g1 -= dg; g -= dg; } }
+    q.jk = pv ? jointKey(pv, q) : null; P.push(q);
+  };
   const addMain = (A, B) => {                // 본편 A~B(안 포함) 중 남는 곳만
     for (const [a, b] of mainKept) { const x = Math.max(a, A), y = Math.min(b, B); if (y <= x) continue;
-      P.push({ kind: "m", ctx: MAIN, a: x, b: y, la: x, lb: y, fps: MF, g0: g, g1: g + y - x }); g += y - x; }
+      push({ kind: "m", ctx: MAIN, a: x, b: y, la: x, lb: y, fps: MF, g0: g, g1: g + y - x }); g += y - x; }
   };
   for (const x of ins) {
     const at = Math.max(0, Math.min(mm.n, x.it.at));
     if (at > pos) { addMain(pos, at); pos = at; }
     const { ready, key, fps, N, kept } = x.m;
     kept.forEach(([la, lb], j) => { if (j > 0) SM.push(g); const len = Math.max(1, Math.round((lb - la) * MF / fps));
-      P.push({ kind: "i", ctx: key, k: x.k, it: x.it, inf: x.inf, ready, la, lb, fps, N, full: N / fps, sub: j, g0: g, g1: g + len }); g += len; });
+      push({ kind: "i", ctx: key, k: x.k, it: x.it, inf: x.inf, ready, la, lb, fps, N, full: N / fps, sub: j, g0: g, g1: g + len }); g += len; });
   }
   if (mm.n > pos) addMain(pos, mm.n);
   for (const [a, b] of CUT().cuts) { const pv = P.find(q => q.kind === "m" && q.lb === a), q = P.find(q => q.kind === "m" && q.la >= b + 1); SM.push(pv ? pv.g1 : q ? q.g0 : g); }   // 본편에서 뺀 자리 (뺀 곳 바로 앞 조각 끝)
@@ -1234,7 +1249,37 @@ function toLc(g) {                           // 합친 결과 위치 → 지금 
 function curPiece() { const g = toG(cur); return PIECES.find(p => p.ctx === CJ && g >= p.g0 && g < p.g1) || piecesOf(CJ)[0] || null; }
 function nextPiece(p) { const i = PIECES.indexOf(p); return i >= 0 ? PIECES[i + 1] || null : null; }
 function prevPiece(p) { const i = PIECES.indexOf(p); return i > 0 ? PIECES[i - 1] : null; }
-function startOf(p) { return p.la; }
+function startOf(p) { return p.la + (p.ovl || 0); }   // 디졸브로 겹친 앞부분은 앞 조각 위에 겹쳐 보이므로, 이 조각 자체는 겹침이 끝난 곳부터
+const V2 = document.createElement("video"); V2.muted = true; V2.preload = "auto"; V2.playsInline = true;   // 디졸브 미리보기용 (다음 장면)
+V2.addEventListener("seeked", () => { if (V.paused) draw(); });
+function srcOfPiece(p) { return p.ctx === MAIN ? CTX[MAIN].src : p.ready ? `/review/${p.ctx}/video` : `/review/${MAIN}/insfile/${p.k}`; }
+function disOverlay(ox, oy, s) {
+  const p = curPiece(), nx = p && nextPiece(p), g = toG(cur);
+  if (!nx || !(nx.ov > 0) || g < nx.g0 - 1e-6 || !CTX[MAIN]) { if (!V2.paused) V2.pause(); return; }
+  const a = Math.max(0, Math.min(1, (g - nx.g0) / nx.ov)), t = (localIn(nx, g) + 0.5) / nx.fps, src = new URL(srcOfPiece(nx), location.href).href;
+  if (V2.src !== src) { V2.src = src; V2.currentTime = t; return; }
+  if (V.paused) { if (!V2.paused) V2.pause(); if (Math.abs(V2.currentTime - t) > 0.5 / nx.fps && !V2.seeking) V2.currentTime = t; }
+  else { V2.playbackRate = V.playbackRate; if (V2.paused || Math.abs(V2.currentTime - t) > 0.15) { V2.currentTime = t; V2.play().catch(() => {}); } }
+  if (V2.readyState < 2) return;
+  const vw = V2.videoWidth || M.W, vh = V2.videoHeight || M.H, W = M.W * s, H = M.H * s, k = Math.min(W / vw, H / vh);   // 수정본처럼 화면에 맞춰 가운데
+  octx.save(); octx.globalAlpha = a; octx.fillStyle = "#000"; octx.fillRect(ox, oy, W, H);
+  octx.drawImage(V2, ox + (W - vw * k) / 2, oy + (H - vh * k) / 2, vw * k, vh * k); octx.restore();
+}
+function joints() {                          // 붙는 자리 모두 (합친 결과 위치)
+  const out = []; for (let i = 1; i < PIECES.length; i++) { const q = PIECES[i]; out.push({ key: q.jk, g: q.g0 + (q.ov || 0) / 2, pv: PIECES[i - 1], q }); } return out;
+}
+function addDissolve() {
+  const js = joints(); if (!js.length) { msg("붙는 자리가 없어요 — 빼기(X)나 영상 끼워 넣기를 한 곳에 걸 수 있어요", "bad"); return; }
+  const g = toG(cur), j = js.reduce((b, x) => Math.abs(x.g - g) < Math.abs(b.g - g) ? x : b);
+  const fr = Math.max(1, Math.round(+$("nDisF").value || 15));
+  snapCut(); const C = CUT(); C.dis = C.dis || {}; C.dis[j.key] = +(fr / MF).toFixed(4); changed();
+  msg(`${fmtG(j.g)} 붙는 자리에 디졸브 ${fr}프레임 — 앞뒤 장면이 겹치는 만큼 뒤쪽이 앞으로 당겨져요 (블러·자막도 같이)`, "ok");
+}
+function jointKey(pv, q) {                   // 붙는 자리 이름 (서버 cutedit.joint_key와 같은 규칙)
+  if (q.kind === "i") return q.sub === 0 ? `i${q.k}:in` : `i${q.k}:s${q.sub}`;
+  if (pv.kind === "i") return `i${pv.k}:out`;
+  return `c:${q.la}`;
+}
 function endOf(p) { return p.lb - 1; }
 function isRaw() { return !!(CTX[CJ] && CTX[CJ].raw); }
 function mainAt() { if (CJ === MAIN) return cur; const p = curPiece(); return p && p.it ? p.it.at : 0; }
@@ -1362,9 +1407,11 @@ function showCuts() {
       + (it.fade && it.fade.c ? `<span class="muted" style="font-size:12px">앞</span><input type="number" class="pct" min="0" max="600" data-insfi="${i}" value="${Math.round((it.fade.i || 0) * MF)}"><span class="muted" style="font-size:12px">뒤</span><input type="number" class="pct" min="0" max="600" data-insfo="${i}" value="${Math.round((it.fade.o || 0) * MF)}"><span class="muted" style="font-size:12px">프레임</span>` : "")
       + `</div>` });
     (it.cuts || []).forEach(([s, e], j) => items.push({ t: it.at + 0.5, h: `<div class="it cut"><button class="go" data-g="${pc ? pc.g0 + s * MF : toG(it.at, MAIN)}">✂ ${esc(it.name)} 안 ${s.toFixed(1)}~${e.toFixed(1)}초 빼기 · ${(e - s).toFixed(1)}초</button><button class="x" data-icut="${i}.${j}" title="이 빼기 취소">✕</button></div>` })); });
+  for (const [key, sec] of Object.entries(c.dis || {})) { const q = PIECES.find(p => p.jk === key); if (!q) continue;
+    items.push({ t: q.g0, h: `<div class="it dis"><button class="go" data-g="${q.g0}">⧓ ${fmtG(q.g0)} 디졸브 ${Math.round(sec * MF)}프레임 · ${key.startsWith("i") ? "끼워 넣은 영상 " + (key.endsWith(":in") ? "앞" : key.endsWith(":out") ? "뒤" : "안") : "뺀 자리"}</button><button class="x" data-dis="${esc(key)}" title="이 디졸브 빼기">✕</button></div>` }); }
   c.fades.forEach((f, i) => items.push({ t: f.s0 * MF, h: `<div class="it fade"><button class="go" data-g="${f.s0 * MF}">${f.t === "out" ? "◐" : "◑"} ${fmtG(f.s0 * MF)} ~ ${fmtG(f.s1 * MF)} 서서히 ${f.c === "white" ? "흰색" : "검정"}${f.t === "out" ? "으로 사라지기" : "에서 나타나기"} · ${(f.s1 - f.s0).toFixed(1)}초</button><button class="x" data-fade="${i}" title="이 페이드 빼기">✕</button></div>` }));
   items.sort((p, q) => p.t - q.t);
-  $("sumCut").textContent = (c.cuts.length ? `빼기 ${c.cuts.length}` : "") + (c.ins.length ? ` 끼움 ${c.ins.length}` : "") + (c.fades.length ? ` 페이드 ${c.fades.length}` : "") || "없음";
+  $("sumCut").textContent = (c.cuts.length ? `빼기 ${c.cuts.length}` : "") + (c.ins.length ? ` 끼움 ${c.ins.length}` : "") + (c.fades.length ? ` 페이드 ${c.fades.length}` : "") + (Object.keys(c.dis || {}).length ? ` 디졸브 ${Object.keys(c.dis).length}` : "") || "없음";
   el.innerHTML = (cutA != null ? `<div class="muted">빼기 시작 ${fmtG(cutA)} — 끝에서 X</div>` : "") + (items.length ? items.map(x => x.h).join("")
     : '<span class="muted">뺄 곳 시작에서 <b>X</b>, 끝에서 <b>X</b>. 오프닝·클로징은 <b>＋ 영상 끼워 넣기</b></span>');
   el.querySelectorAll("button.go").forEach(b => b.onclick = () => { V.pause(); goG(+b.dataset.g); });
@@ -1372,6 +1419,7 @@ function showCuts() {
   el.querySelectorAll("button[data-icut]").forEach(b => b.onclick = () => { const [k, j] = b.dataset.icut.split(".").map(Number); snapCut(); CUT().ins[k].cuts.splice(j, 1); changed(); });
   el.querySelectorAll("button[data-ins]").forEach(b => b.onclick = () => removeIns(+b.dataset.ins));
   el.querySelectorAll("button[data-fade]").forEach(b => b.onclick = () => { snapCut(); CUT().fades.splice(+b.dataset.fade, 1); changed(); });
+  el.querySelectorAll("button[data-dis]").forEach(b => b.onclick = () => { snapCut(); delete CUT().dis[b.dataset.dis]; changed(); });
   el.querySelectorAll("select[data-insfc]").forEach(x => x.onchange = () => { const it = CUT().ins[+x.dataset.insfc]; snapCut();
     if (!x.value) delete it.fade; else it.fade = { c: x.value, i: it.fade ? it.fade.i : Math.round(MF / 2) / MF, o: it.fade ? it.fade.o : Math.round(MF / 2) / MF };   // 처음엔 앞뒤 0.5초
     changed(); });
@@ -2347,6 +2395,7 @@ $("bGen").onclick = () => {
     genPoll();
   }).catch(e => { msg("시작 못 했어요: " + e, "bad"); $("bGen").disabled = false; });
 };
+$("bDis").onclick = addDissolve;
 $("bFadeOut").onclick = () => addFade("out"); $("bFadeIn").onclick = () => addFade("in");
 
 // ---------- 위 메뉴 · 오른쪽 클릭 메뉴 · 기능 찾기(Ctrl+K) · 오른쪽 칸 접기 ----------
@@ -2375,6 +2424,7 @@ const ACT = {                       // [이름, 실행, 단축키 id(보여 주�
   resetBlur: ["이 블러 원래대로", () => $("bReset").click()],
   copykey: ["키 복사 (고른 키 · 없으면 지금 프레임)", copyKeys, "copykey"], pastekey: ["키 붙여넣기 (지금 프레임부터)", pasteKeys, "pastekey"],
   delSelKeys: ["고른 키 지우기", delSelKeys], delMarkKeys: ["표시(M) 사이 키 모두 지우기", delKeysInMarks], delSelAllKeys: ["고른 블러들의 키 모두 지우기", delKeysOfSel],
+  dissolve: ["디졸브: 가까운 붙는 자리에 걸기", addDissolve],
   fadeOut: ["화면 페이드: M 사이 서서히 사라지기", () => addFade("out")], fadeIn: ["화면 페이드: M 사이 서서히 나타나기", () => addFade("in")],
   fOp: ["보이는 정도 (투명도) 숫자 입력", () => focusIn("lk", "opV")], fBlur: ["흐림 세기 숫자 입력", () => focusIn("lk", "blurV")],
   fFea: ["가장자리 번짐 숫자 입력", () => focusIn("lk", "feaV")], fScale: ["크기 % 숫자 입력", () => focusIn("mv", "nScale")], fRot: ["회전 ° 숫자 입력", () => focusIn("mv", "nRot")],
@@ -2384,7 +2434,7 @@ const ACT = {                       // [이름, 실행, 단축키 id(보여 주�
 for (const z of [1, 1.25, 1.5, 1.75, 2]) ACT["tz" + z] = [`작업바 크기 ${z * 100}%`, () => { $("tzSel").value = String(z); $("tzSel").onchange(); }, null, () => TZ === z];
 const MENUS = {
   file: ["save", "-", "render", "subs", "-", "reset"],
-  edit: ["undo", "redo", "-", "selall", "selscreen", "esc", "-", "del", "merge", "-", "mark", "nextmark", "prevmark", "-", "cut", "ins", "fadeOut", "fadeIn"],
+  edit: ["undo", "redo", "-", "selall", "selscreen", "esc", "-", "del", "merge", "-", "mark", "nextmark", "prevmark", "-", "cut", "ins", "dissolve", "fadeOut", "fadeIn"],
   view: ["tear", "-", "outline", "preview", "-", "tz1", "tz1.25", "tz1.5", "tz1.75", "tz2", "-", "accClose", "accOpenAll"],
   blur: ["draw", "-", "lkey", "keydel", "hide", "-", "copykey", "pastekey", "delSelKeys", "delMarkKeys", "delSelAllKeys", "-", "fOp", "fBlur", "fFea", "fScale", "-", "prevkey", "nextkey", "-", "pin", "setstart", "setend", "-", "bigger", "smaller", "wholeUp", "wholeDn", "allUp", "allDn", "-", "lkeyAll", "keyAll", "resetBlur"],
   set: ["keys", "cmd"],

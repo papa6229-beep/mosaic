@@ -94,8 +94,41 @@ def ins_fade(cut, k):
     return f["c"], i, o
 
 
+def joint_key(prev, nxt, D=1):
+    """붙는 자리 이름 (검수 화면 jointKey와 같은 규칙): 끼워 넣은 영상 앞 'i{k}:in' · 그 안 조각 사이 'i{k}:s{j}' · 뒤 'i{k}:out' · 본편끼리(뺀 자리) 'c:{원본 프레임}'"""
+    if nxt[0] == "i":
+        return f"i{nxt[5]}:in" if nxt[6] == 0 else f"i{nxt[5]}:s{nxt[6]}"
+    if prev[0] == "i":
+        return f"i{prev[5]}:out"
+    return ("c", nxt[1] * D)
+
+
+def dissolves(cut, seq, fr, D=1):
+    """붙는 자리마다 디졸브(겹치는) 길이(초) — seq[i]와 seq[i+1] 사이 → 목록 (없으면 0)"""
+    dis = (cut or {}).get("dis") or {}
+    cs = {}
+    for k, v in dis.items():
+        if str(k).startswith("c:"):
+            try:
+                cs[int(str(k)[2:])] = float(v)
+            except ValueError:
+                pass
+    lens = [float((s_[2] - s_[1]) / fr) if s_[0] == "m" else float(s_[3]) for s_ in seq]
+    out = []
+    for i in range(len(seq) - 1):
+        key = joint_key(seq[i], seq[i + 1], D)
+        if isinstance(key, tuple):                    # 본편끼리: 원본 프레임이 1~2장 어긋나도 같은 자리로
+            f0 = key[1]
+            d = next((v for f, v in cs.items() if abs(f - f0) <= D), 0.0)
+        else:
+            d = float(dis.get(key) or 0)
+        d = max(0.0, min(d, lens[i] - 1.0 / float(fr), lens[i + 1] - 1.0 / float(fr)))
+        out.append(round(d * float(fr)) / float(fr) if d > 0 else 0.0)
+    return out
+
+
 def has_cut(cut, n):
-    return bool(norm(cut, n) or ins_list(cut, n) or fades(cut))
+    return bool(norm(cut, n) or ins_list(cut, n) or fades(cut))   # (디졸브는 붙는 자리가 있어야 하니 빼기·끼워 넣기가 있을 때만)
 
 
 def plan(cut, n, D, ofr):
@@ -169,8 +202,11 @@ def time_map(cut, n, fps, D, ofr):
     """원본 시각(초) → 편집 결과 시각(초) 바꾸는 함수. 빠진 구간이면 None (자막 파일 시간 맞추기용)"""
     seq = plan(cut, n, D, ofr)
     fr = Fraction(ofr)
+    dv = dissolves(cut, seq, fr, D) + [0.0]
     marks, t = [], 0.0                                  # (원본 시작초, 원본 끝초, 결과 시작초)
-    for s in seq:
+    for si, s in enumerate(seq):
+        if si > 0:
+            t -= dv[si - 1]                             # 디졸브: 앞 장면과 겹친 만큼 당겨짐
         if s[0] == "m":
             a, b = s[1], s[2]
             marks.append((float(a * D / Fraction(fps)), float(b * D / Fraction(fps)), t))
@@ -214,7 +250,7 @@ def apply(src_out, cut, n, D, ofr, enc, fmt, W, H, info, job, run_prog, hw=False
     for k, s in enumerate(seq):
         if s[0] == "m":
             a, b = s[1], s[2]
-            fc.append(f"[0:v]trim=start_frame={a}:end_frame={b},setpts=PTS-STARTPTS,format={fmt},setsar=1[v{k}]")
+            fc.append(f"[0:v]trim=start_frame={a}:end_frame={b},setpts=PTS-STARTPTS,format={fmt},setsar=1,settb=AVTB[v{k}]")
             for j in range(len(auds)):
                 fc.append(f"[0:a:{j}]atrim=start={float(a / fr):.6f}:end={float(b / fr):.6f},asetpts=PTS-STARTPTS[a{k}_{j}]")
         else:
@@ -230,7 +266,7 @@ def apply(src_out, cut, n, D, ofr, enc, fmt, W, H, info, job, run_prog, hw=False
                 if s[6] == s[7] - 1 and fo > 0:
                     fx += f",fade=t=out:st={max(0.0, du - fo):.4f}:d={min(fo, du):.4f}:color={col}"
             fc.append(f"[{i}:v]scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1,"
-                      f"fps={ofr},trim=start_frame={sf}:end_frame={sf + nf},setpts=PTS-STARTPTS{fx},format={fmt}[v{k}]")
+                      f"fps={ofr},trim=start_frame={sf}:end_frame={sf + nf},setpts=PTS-STARTPTS{fx},format={fmt},settb=AVTB[v{k}]")
             for j, A in enumerate(auds):
                 if ins_a[s[1]]:                         # 끼워 넣는 영상의 소리 (없으면 무음)
                     fc.append(f"[{i}:a:0]aresample={A['sr']},aformat=channel_layouts={A['layout']},apad,"
@@ -239,7 +275,30 @@ def apply(src_out, cut, n, D, ofr, enc, fmt, W, H, info, job, run_prog, hw=False
                     fc.append(f"anullsrc=r={A['sr']}:cl={A['layout']},atrim=end={du:.6f}[a{k}_{j}]")
         cat += f"[v{k}]" + "".join(f"[a{k}_{j}]" for j in range(len(auds)))
     fds = fades(cut)
-    fc.append(f"{cat}concat=n={len(seq)}:v=1:a={len(auds)}[{'vc' if fds else 'v'}]" + "".join(f"[ao{j}]" for j in range(len(auds))))
+    dv = dissolves(cut, seq, fr, D)
+    vout = "vc" if fds else "v"
+    if not any(dv):
+        fc.append(f"{cat}concat=n={len(seq)}:v=1:a={len(auds)}[{vout}]" + "".join(f"[ao{j}]" for j in range(len(auds))))
+    else:                                               # 디졸브가 있으면 한 조각씩 이어 붙임: 디졸브 자리는 겹쳐 섞고(화면 xfade·소리 acrossfade), 아니면 그냥 이어 붙임
+        lens = [float((s_[2] - s_[1]) / fr) if s_[0] == "m" else float(s_[3]) for s_ in seq]
+        cv, ca, L = "[v0]", [f"[a0_{j}]" for j in range(len(auds))], lens[0]
+        for k in range(1, len(seq)):
+            d = dv[k - 1]
+            last = k == len(seq) - 1
+            nv = f"[{vout}]" if last else f"[xv{k}]"
+            na = [(f"[ao{j}]" if last else f"[xa{k}_{j}]") for j in range(len(auds))]
+            if d > 0:
+                fc.append(f"{cv}[v{k}]xfade=transition=fade:duration={d:.6f}:offset={L - d:.6f}{nv}")
+                for j in range(len(auds)):
+                    fc.append(f"{ca[j]}[a{k}_{j}]acrossfade=d={d:.6f}:c1=tri:c2=tri{na[j]}")
+                L += lens[k] - d
+            else:
+                fc.append(f"{cv}" + "".join(ca) + f"[v{k}]" + "".join(f"[a{k}_{j}]" for j in range(len(auds)))
+                          + f"concat=n=2:v=1:a={len(auds)}{nv}" + "".join(na))
+                L += lens[k]
+            cv, ca = nv, na
+        if len(seq) == 1:
+            fc.append(f"[v0]" + "".join(ca) + f"concat=n=1:v=1:a={len(auds)}[{vout}]" + "".join(f"[ao{j}]" for j in range(len(auds))))
     if fds:                                             # 화면 페이드: 그 구간에서만 서서히 검정·흰색으로 (구간 밖은 그대로)
         fc.append("[vc]" + ",".join(f"fade=t={t}:st={a:.4f}:d={b - a:.4f}:color={c}:enable='between(t,{a:.4f},{b:.4f})'" for a, b, t, c in fds)
                   + f",format={fmt}[v]")
@@ -255,7 +314,7 @@ def apply(src_out, cut, n, D, ofr, enc, fmt, W, H, info, job, run_prog, hw=False
             acod += [f"-c:a:{j}", "aac", f"-b:a:{j}", str(A["br"] or 256000)]
     stem, ext = os.path.splitext(src_out)
     tmp = stem + ".editing" + ext
-    total = sum(float((s[2] - s[1]) / fr) if s[0] == "m" else float(s[3]) for s in seq)
+    total = sum(float((s[2] - s[1]) / fr) if s[0] == "m" else float(s[3]) for s in seq) - sum(dissolves(cut, seq, fr, D))
     fcs = ";".join(fc)
     fcp = stem + ".cut.txt"
     if len(fcs) > 7000:                                 # 순서표가 아주 길면 명령 줄이 넘쳐서 파일로
