@@ -793,7 +793,9 @@ class Analyzer:
 
 
 SWITCH_COST = 15    # 블러를 한 번 바꾸는 비용 (화면 전체를 이 프레임 수만큼 덮는 것과 같은 무게) — 클수록 덜 바꿈
-SEG_MAX = 900       # 고정 블러 한 구간 최대 길이 (프레임, 30초)
+SEG_MAX = 900       # (예전) 고정 블러 한 구간 최대 길이 (프레임, 30초)
+JUMP_K = 1.0        # 가려야 할 곳 중심이 한 프레임 사이에 (블러 짧은 반지름 × 이 값) 넘게 튀면 블러를 새로 시작
+SIZE_HOLD = 15      # 블러 크기 다듬기 (프레임): 커져야 할 땐 이만큼 미리 커지고, 줄 땐 이만큼 기다렸다가 천천히
 
 
 def _segments(bx, forced, fw, fh):
@@ -944,73 +946,63 @@ def plan(per, info, n, fw=1920, fh=1080):
         C, R1, R2, TH = np.array(C, float), np.array(R1), np.array(R2), np.array(TH)
         bx = np.array([[it[3][:, 0].min(), it[3][:, 1].min(), it[3][:, 0].max(), it[3][:, 1].max()] for it in items], float)
         forced = [k for k in range(1, len(items)) if items[k][2] or frames[k] != frames[k - 1] + 1]
-        segs = _segments(bx, forced, fw, fh)
-        # 자세가 확 바뀌는 순간: 앞 구간 크기로 못 덮는 끝 프레임들은 다음(큰) 구간으로 넘겨 미리 바꿈
+        # 구간 나누기: 원본 모자이크가 이어지는 동안은 블러 하나로 쭉 (방송본부 요청: 원본 모자이크 개수 = 블러 개수).
+        # 끊는 곳은 ① 모자이크가 생기거나 없어질 때(화면 전환·끊김) ② 위치가 한 프레임 사이에 크게 튈 때만.
+        # (예전엔 크기를 아끼려고 크기가 바뀔 때마다 구간을 잘라서, 이어지는 모자이크가 블러 여러 개로 쪼개졌음)
         def _ctr(P):
             return (P.min(0) + P.max(0)) / 2
-        def _need(k, U):
-            cc = _ctr(items[k][3])
-            d = items[k][3] - cc
-            return float(np.sqrt(np.einsum("ij,jk,ik->i", d, U, d).max()))
-        def _shape(a, b):
-            q1 = np.percentile(R1[a:b], SIZE_PCT); q2 = np.percentile(R2[a:b], SIZE_PCT)
-            ratio = float(np.clip(q1 / max(q2, 1.0), 1.0, ASPECT_MAX))
-            ang = 0.5 * np.arctan2(np.median(np.sin(2 * TH[a:b])), np.median(np.cos(2 * TH[a:b])))
-            base = max(q1 / np.sqrt(2) * SIZE_K / ratio, q2 / np.sqrt(2) * SIZE_K)
-            return ratio, ang, base
-        fset = set(forced)
-        for j in range(len(segs) - 1):
-            a, b = segs[j]
-            if b in fset:
-                continue
-            ratio, ang, base = _shape(a, b)
-            U = _ell((0, 0), ratio, 1.0, ang)[1]
-            nd = [_need(k, U) for k in range(a, b)]
-            usual = max(base, float(np.percentile(nd, 90)))   # 이 구간에서 평소 필요한 크기
-            moved = 0
-            # 끝부분에 '평소보다 확 큰' 프레임만 다음 구간으로 넘김 (최대 0.5초). 구간을 통째로 넘기지 않음
-            while b - a > 1 and moved < 15 and nd[b - 1 - a] > usual * 1.15:
-                b -= 1; moved += 1
-            segs[j] = (a, b); segs[j + 1] = (b, segs[j + 1][1])
-        prev_r, prev_end = None, -9
+        mcs = np.array([_ctr(it[3]) for it in items], float)
+        cuts_ = set(forced)
+        for k in range(1, len(items)):
+            sz = max(R2[k - 1], R2[k], MIN_R)
+            if np.hypot(*(mcs[k] - mcs[k - 1])) > JUMP_K * sz:
+                cuts_.add(k)
+        bnd = [0] + sorted(cuts_) + [len(items)]
+        segs = [(bnd[q], bnd[q + 1]) for q in range(len(bnd) - 1) if bnd[q + 1] > bnd[q]]
         done_segs = []
         for a, b in segs:
-            # 모양(길쭉함·기울기)과 크기: 이 구간에서 한 번만.
-            # 구간 내내 '무조건 덮을 곳'이 들어가는 타원 중 가장 작은 모양을 고름 (각도·길쭉함 후보 중에서)
-            q1 = np.percentile(R1[a:b], SIZE_PCT); q2 = np.percentile(R2[a:b], SIZE_PCT)
-            mc = [_ctr(items[k][3]) for k in range(a, b)]
+            # 모양(길쭉함·기울기)은 구간에서 한 번만, 크기는 프레임마다 필요한 만큼을 부드럽게 (커질 땐 미리, 줄 땐 천천히)
+            mc = [mcs[k] for k in range(a, b)]
             ds = [items[k][3] - mc[k - a] for k in range(a, b)]
+            q1 = np.percentile(R1[a:b], SIZE_PCT); q2 = np.percentile(R2[a:b], SIZE_PCT)
             best = None
             for ratio in (1.0, 1.2, 1.4, ASPECT_MAX):
                 for ang in np.linspace(0, np.pi, 12, endpoint=False):
                     U_ = _ell((0, 0), ratio, 1.0, ang)[1]
-                    f_ = max(float(np.sqrt(np.einsum("ij,jk,ik->i", d, U_, d).max())) for d in ds)
+                    f_ = float(np.percentile([float(np.sqrt(np.einsum("ij,jk,ik->i", d, U_, d).max())) for d in ds], SIZE_PCT))
                     base_ = max(q1 / np.sqrt(2) * SIZE_K / ratio, q2 / np.sqrt(2) * SIZE_K)
                     r2_ = max(base_, f_ * 1.05)
                     ar = r2_ * r2_ * ratio
                     if best is None or ar < best[0] - 1e-6:
-                        best = (ar, ratio, ang, U_, base_, f_)
-            _, ratio, ang, U, base, fit = best
+                        best = (ar, ratio, ang, U_)
+            _, ratio, ang, U = best
             if max(q1, q2) < 120 and ratio > 1.25:          # 작은 블러는 원에 가깝게
                 ratio = 1.25
                 U = _ell((0, 0), ratio, 1.0, ang)[1]
-                fit = max(float(np.sqrt(np.einsum("ij,jk,ik->i", d, U, d).max())) for d in ds)
-            r2 = max(base, fit * 1.05, MIN_R) * (V2_SIZE if BLUR_V2 else 1.0) + PAD_PX
-            r1 = r2 * ratio
-            A = U / r2 ** 2
+            need = np.array([max(max(R1[k] / np.sqrt(2) * SIZE_K / ratio, R2[k] / np.sqrt(2) * SIZE_K),
+                                 float(np.sqrt(np.einsum("ij,jk,ik->i", ds[k - a], U, ds[k - a]).max())) * 1.05, MIN_R)
+                             for k in range(a, b)])
+            rr = need.copy()
+            if b - a > 3:
+                from scipy.ndimage import maximum_filter1d
+                rr = gaussian_filter1d(maximum_filter1d(need, size=2 * SIZE_HOLD + 1, mode="nearest"), SIZE_HOLD / 2, mode="nearest")
+                rr = np.maximum(rr, need)                   # 다듬어도 필요한 크기보다 작아지진 않게
+            rr = rr * (V2_SIZE if BLUR_V2 else 1.0) + PAD_PX
             # 위치: 다듬은 중심을 '끈'처럼 따라감 — 조금 움직이면 가만히, 많이 움직일 때만 따라감
             cs = C[a:b].copy()
             if b - a > 3:
                 cs = np.stack([gaussian_filter1d(cs[:, 0], POS_SMOOTH, mode="nearest"),
                                gaussian_filter1d(cs[:, 1], POS_SMOOTH, mode="nearest")], 1)
-            dead = DEAD * r2
             cur = cs[0].copy()
             seg_e = []
             sid = len(segtab)
             segtab[sid] = None
             for k in range(a, b):
+                r2 = float(rr[k - a])
+                A = U / r2 ** 2
                 d = cs[k - a] - cur
                 L = float(np.hypot(*d))
+                dead = DEAD * r2
                 if L > dead:
                     cur = cur + d * (L - dead) / L
                 # 원본 모자이크가 블러 밖으로 나가려 하면, 들어올 만큼만 옮김 (최우선)
