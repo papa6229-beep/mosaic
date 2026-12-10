@@ -2174,6 +2174,33 @@ def get_settings():
     return jsonify(out_dir=od, out_ok=bool(_out_dir()) if od else True, share_dir=sd, share_ok=bool(_share_dir()) if sd else True)
 
 
+@app.get("/keys.js")
+def keys_js():
+    return Response(open(os.path.join(BASE, "keys.js"), encoding="utf-8").read(), mimetype="application/javascript")
+
+
+@app.get("/settings/keys")
+def get_keys():
+    """작업자(이 PC)가 바꾼 단축키 {화면: {동작: 키}}"""
+    return jsonify(keys=_app_set().get("keys", {}))
+
+
+@app.post("/settings/keys")
+def set_keys():
+    b = request.get_json(silent=True) or {}
+    page = str(b.get("page") or "")
+    if page not in ("review", "subs"):
+        return jsonify(error="화면 이름이 이상해요"), 400
+    ks = {str(k): str(v)[:40] for k, v in (b.get("keys") or {}).items()}
+    s_ = _app_set()
+    s_.setdefault("keys", {})[page] = ks
+    os.makedirs(os.path.dirname(APP_SET), exist_ok=True)
+    tmp = APP_SET + ".tmp"
+    json.dump(s_, open(tmp, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    os.replace(tmp, APP_SET)
+    return jsonify(ok=True)
+
+
 @app.post("/settings/share-dir")
 def set_share_dir():
     return set_out_dir(key="share_dir", title="작업 파일을 주고받을 공유 폴더(NAS) 고르기")

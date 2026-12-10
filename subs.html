@@ -188,7 +188,8 @@
     </div>
 
     <div class="box">
-      <h2>단축키 (글자 입력 칸 밖에서)</h2>
+      <h2 style="display:flex;align-items:center;gap:8px">단축키 (글자 입력 칸 밖에서) <span style="flex:1"></span><button class="sm" id="bKeys" title="단축키를 이 PC(작업자)에 맞게 바꿔요">⌨ 단축키 설정</button></h2>
+      <div class="muted" style="font-size:12px;margin-bottom:4px">아래 목록은 기본 키예요. 바꾼 키는 설정 창에서 보여요</div>
       <div class="keys">
         <span><kbd>Space</kbd></span><span>재생 / 멈춤 (글 쓰는 중엔 <kbd>Ctrl</kbd>+<kbd>Space</kbd>)</span>
         <span><kbd>← →</kbd></span><span>1프레임 이동 (옮긴 만큼 소리가 들려요) · <kbd>Shift</kbd>와 같이 1초</span>
@@ -223,6 +224,7 @@
     <div id="list"></div>
   </div>
 </main>
+<script src="/keys.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const JID = location.pathname.split("/").filter(Boolean)[1];
@@ -927,7 +929,7 @@ function detach(sx, sy) {
     d.body.append(fb, d.adoptNode($("stage")));
     fontTo(pw);
     reloadHere(t, playing);
-    pw.addEventListener("keydown", onKey);
+    pw.addEventListener("keydown", onKeyW);
     pw.addEventListener("resize", () => requestAnimationFrame(() => showCap()));
     pw.addEventListener("pagehide", dock);
     setTimeout(() => showCap(), 120);
@@ -1061,7 +1063,19 @@ function onKey(e) {
   else if ((k === "3" || e.code === "Digit3" || e.code === "Numpad3") && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); addMk(); }   // 마커
   else if (k === "Delete" && sel >= 0) { snap(); L.splice(sel, 1); if (sel >= L.length) sel = L.length - 1; render(); save(); }
 }
-document.addEventListener("keydown", onKey);
+function onKeyW(ev) { if (!onKeyW.w) onKeyW.w = KEYMAP.wrap(onKey); return onKeyW.w(ev); }   // 작업자가 바꾼 단축키 적용
+document.addEventListener("keydown", onKeyW);
+KEYMAP.init("subs", [
+  ["play", "재생 / 멈춤", "Space"], ["play2", "재생 / 멈춤 (글 쓰는 중에도)", "Ctrl+Space"],
+  ["fprev", "1프레임 뒤로", "ArrowLeft"], ["fnext", "1프레임 앞으로", "ArrowRight"], ["sprev", "1초 뒤로", "Shift+ArrowLeft"], ["snext", "1초 앞으로", "Shift+ArrowRight"],
+  ["lineprev", "이전 줄", "ArrowUp"], ["linenext", "다음 줄", "ArrowDown"], ["edit", "고른 줄 한국어 고치기", "Enter"], ["replay", "고른 줄 다시 듣기", "R"],
+  ["newline", "지금 위치에 새 줄", "1"], ["marker", "지금 위치에 마커", "3"], ["del", "고른 줄 지우기", "Delete"],
+  ["setstart", "고른 줄 시작을 지금으로", "["], ["setend", "고른 줄 끝을 지금으로", "]"],
+  ["gap", "다음 빈 곳 (소리 있는데 자막 없음)", "G"], ["check", "다음 확인 필요 줄", "C"],
+  ["zin", "소리·자막 막대 자세히", "="], ["zout", "소리·자막 막대 넓게", "-"],
+  ["find", "찾기·바꾸기", "Ctrl+F"], ["undo", "되돌리기", "Ctrl+Z"], ["fs", "전체화면 (영상 창 분리했을 때)", "F"],
+].map(([id, label, def]) => ({ id, label, def })));
+$("bKeys").onclick = () => KEYMAP.open();
 
 // ---------- 자막 만들기 (아직 없을 때) ----------
 function showMake(st) {

@@ -170,6 +170,7 @@
     <hr>
     <h2 style="margin-top:12px">표시한 곳 <span class="muted">(M 표시 · J 다음 · H 이전)</span></h2>
     <div id="marks" class="marks"></div>
+    <div class="row" style="margin-top:10px"><button id="bKeys" title="단축키를 이 PC(작업자)에 맞게 바꿔요">⌨ 단축키 설정</button><span class="muted" style="font-size:12px">아래 목록은 기본 키예요. 바꾼 키는 설정 창에서 보여요</span></div>
     <div class="keys">
       <div class="kg"><div class="kt">재생</div>
         <div class="kr"><span class="kk"><kbd>Space</kbd></span><span>재생 / 멈춤</span></div>
@@ -209,6 +210,7 @@
         <div class="kr"><span class="kk"><kbd>[</kbd> <i>/</i> <kbd>]</kbd></span><span>시작 / 끝을 재생선으로</span></div>
         <div class="kr"><span class="kk"><kbd>Home</kbd> <i>/</i> <kbd>End</kbd></span><span>블러 처음 / 끝으로 이동</span></div>
         <div class="kr"><span class="kk"><kbd>,</kbd> <i>/</i> <kbd>.</kbd></span><span>이전 / 다음 블러로 이동</span></div>
+        <div class="kr"><span class="kk"><kbd>Shift</kbd> <i>+</i> <kbd>,</kbd> <i>/</i> <kbd>.</kbd></span><span>고른 블러의 이전 / 다음 키프레임으로 이동</span></div>
         <div class="kr"><span class="kk"><kbd>막대 끝 끌기</kbd></span><span>기간 늘이기 / 줄이기</span></div>
       </div>
       <div class="kg"><div class="kt">타임라인</div>
@@ -230,6 +232,7 @@
     <div id="out"></div>
   </div>
 </main>
+<script src="/keys.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const JID = location.pathname.split("/").filter(Boolean)[1];
@@ -1831,7 +1834,7 @@ function detach(sx, sy) {
     d.body.append(fb, d.adoptNode($("stage")));
     V.style.maxHeight = ""; vMaxH = 0;
     reloadHere(playing);
-    pw.addEventListener("keydown", onKey);
+    pw.addEventListener("keydown", onKeyW);
     pw.addEventListener("resize", () => requestAnimationFrame(fit));
     pw.addEventListener("pagehide", dock);
     requestAnimationFrame(fit); setTimeout(fit, 120); setTimeout(fit, 500);
@@ -1989,10 +1992,39 @@ function onKey(ev) {
   else if (K === "n") setTool(tool === "draw" ? null : "draw");
   else if (K === "o") $("bOutline").click();
   else if (K === "p") $("bPreview").click();
+  else if (k === "<" || (k === "," && ev.shiftKey)) jumpKey(-1);
+  else if (k === ">" || (k === "." && ev.shiftKey)) jumpKey(1);
   else if (k === ",") jumpSeg(-1);
   else if (k === ".") jumpSeg(1);
 }
-document.addEventListener("keydown", onKey);
+function jumpKey(dir) {              // 고른 블러 안에서 이전 / 다음 키프레임으로
+  if (sel == null) { msg("키프레임을 오갈 블러를 먼저 고르세요", "bad"); return; }
+  const ks = ((edOf(sel) || {}).keys || []).map(k => k.f).sort((p, q) => p - q);
+  if (!ks.length) { msg("이 블러에는 키프레임이 없어요", "bad"); return; }
+  const f = dir > 0 ? ks.find(x => x > cur) : [...ks].reverse().find(x => x < cur);
+  if (f == null) { msg(dir > 0 ? "다음 키프레임이 없어요 (마지막 키예요)" : "이전 키프레임이 없어요 (첫 키예요)", "bad"); return; }
+  V.pause(); setFrame(f);
+  msg(`키프레임 ${ks.indexOf(f) + 1}/${ks.length}`, "ok");
+}
+function onKeyW(ev) { if (!onKeyW.w) onKeyW.w = KEYMAP.wrap(onKey); return onKeyW.w(ev); }   // 작업자가 바꾼 단축키 적용
+document.addEventListener("keydown", onKeyW);
+KEYMAP.init("review", [
+  ["play", "재생 / 멈춤", "Space"], ["fprev", "1프레임 뒤로", "ArrowLeft"], ["fnext", "1프레임 앞으로", "ArrowRight"],
+  ["sprev", "1초 뒤로", "Shift+ArrowLeft"], ["snext", "1초 앞으로", "Shift+ArrowRight"],
+  ["mute", "소리 켜기 / 끄기", "S"], ["slower", "재생 느리게", "V"], ["faster", "재생 빠르게", "B"],
+  ["prevblur", "이전 블러로", ","], ["nextblur", "다음 블러로", "."],
+  ["prevkey", "이전 키프레임으로 (고른 블러)", "Shift+,"], ["nextkey", "다음 키프레임으로 (고른 블러)", "Shift+."],
+  ["gohome", "블러 처음으로", "Home"], ["goend", "블러 끝으로", "End"],
+  ["setstart", "시작을 재생선으로", "["], ["setend", "끝을 재생선으로", "]"],
+  ["selscreen", "지금 화면의 블러 모두 선택", "A"], ["selall", "영상 전체 블러 고르기", "Ctrl+A"], ["esc", "선택 풀기", "Escape"],
+  ["del", "삭제", "Delete"], ["merge", "고른 블러 합치기", "G"], ["draw", "새 블러 그리기", "N"],
+  ["pin", "위치 고정 / 풀기", "L"], ["bigger", "5% 크게", "="], ["smaller", "5% 작게", "-"],
+  ["rotl", "5도 회전 (왼쪽)", "Q"], ["rotr", "5도 회전 (오른쪽)", "E"], ["keydel", "지금 프레임 키프레임 지우기", "K"],
+  ["mark", "지금 위치 표시 / 지우기", "M"], ["nextmark", "다음 표시로", "J"], ["prevmark", "이전 표시로", "H"],
+  ["cut", "빼기 시작 / 끝", "X"], ["insmode", "끼워 넣기 ↔ 덮어쓰기", "W"],
+  ["outline", "테두리 보기", "O"], ["preview", "미리보기", "P"], ["undo", "되돌리기", "Ctrl+Z"], ["fs", "전체화면 (영상 창 분리했을 때)", "F"],
+].map(([id, label, def]) => ({ id, label, def })));
+$("bKeys").onclick = () => KEYMAP.open();
 
 // ---------- 작업 파일 저장 (팀끼리 주고받기) ----------
 function saveWorkfile(jid, body, msgFn) {
