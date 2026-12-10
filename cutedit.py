@@ -127,8 +127,29 @@ def dissolves(cut, seq, fr, D=1):
     return out
 
 
+def vol_keys(cut):
+    """소리 볼륨 선 → [(결과 시각 초, 배수)] (100% = 1.0)"""
+    out = []
+    for k in (cut or {}).get("vol", []) or []:
+        try:
+            out.append((max(0.0, float(k["s"])), max(0.0, min(4.0, float(k["v"]) / 100.0))))
+        except Exception:
+            pass
+    return sorted(out)
+
+
+def vol_expr(ks):
+    """볼륨 선을 ffmpeg volume 식으로 (점 사이는 직선으로 서서히)"""
+    e = f"{ks[-1][1]:.4f}"
+    for i in range(len(ks) - 1, 0, -1):
+        (s0, v0), (s1, v1) = ks[i - 1], ks[i]
+        seg = f"{v0:.4f}+({v1 - v0:.4f})*(t-{s0:.4f})/{max(1e-6, s1 - s0):.4f}" if s1 > s0 else f"{v1:.4f}"
+        e = f"if(lte(t,{s1:.4f}),{seg},{e})"
+    return f"if(lte(t,{ks[0][0]:.4f}),{ks[0][1]:.4f},{e})"
+
+
 def has_cut(cut, n):
-    return bool(norm(cut, n) or ins_list(cut, n) or fades(cut))   # (디졸브는 붙는 자리가 있어야 하니 빼기·끼워 넣기가 있을 때만)
+    return bool(norm(cut, n) or ins_list(cut, n) or fades(cut) or vol_keys(cut))   # (디졸브는 붙는 자리가 있어야 하니 빼기·끼워 넣기가 있을 때만)
 
 
 def plan(cut, n, D, ofr):
@@ -275,10 +296,12 @@ def apply(src_out, cut, n, D, ofr, enc, fmt, W, H, info, job, run_prog, hw=False
                     fc.append(f"anullsrc=r={A['sr']}:cl={A['layout']},atrim=end={du:.6f}[a{k}_{j}]")
         cat += f"[v{k}]" + "".join(f"[a{k}_{j}]" for j in range(len(auds)))
     fds = fades(cut)
+    vks = vol_keys(cut)
+    AO = "aq" if vks else "ao"                          # 볼륨 선이 있으면 이어 붙인 소리에 한 번 더 (아래)
     dv = dissolves(cut, seq, fr, D)
     vout = "vc" if fds else "v"
     if not any(dv):
-        fc.append(f"{cat}concat=n={len(seq)}:v=1:a={len(auds)}[{vout}]" + "".join(f"[ao{j}]" for j in range(len(auds))))
+        fc.append(f"{cat}concat=n={len(seq)}:v=1:a={len(auds)}[{vout}]" + "".join(f"[{AO}{j}]" for j in range(len(auds))))
     else:                                               # 디졸브가 있으면 한 조각씩 이어 붙임: 디졸브 자리는 겹쳐 섞고(화면 xfade·소리 acrossfade), 아니면 그냥 이어 붙임
         lens = [float((s_[2] - s_[1]) / fr) if s_[0] == "m" else float(s_[3]) for s_ in seq]
         cv, ca, L = "[v0]", [f"[a0_{j}]" for j in range(len(auds))], lens[0]
@@ -286,7 +309,7 @@ def apply(src_out, cut, n, D, ofr, enc, fmt, W, H, info, job, run_prog, hw=False
             d = dv[k - 1]
             last = k == len(seq) - 1
             nv = f"[{vout}]" if last else f"[xv{k}]"
-            na = [(f"[ao{j}]" if last else f"[xa{k}_{j}]") for j in range(len(auds))]
+            na = [(f"[{AO}{j}]" if last else f"[xa{k}_{j}]") for j in range(len(auds))]
             if d > 0:
                 fc.append(f"{cv}[v{k}]xfade=transition=fade:duration={d:.6f}:offset={L - d:.6f}{nv}")
                 for j in range(len(auds)):
@@ -299,6 +322,10 @@ def apply(src_out, cut, n, D, ofr, enc, fmt, W, H, info, job, run_prog, hw=False
             cv, ca = nv, na
         if len(seq) == 1:
             fc.append(f"[v0]" + "".join(ca) + f"concat=n=1:v=1:a={len(auds)}[{vout}]" + "".join(f"[ao{j}]" for j in range(len(auds))))
+    if vks:                                             # 소리 볼륨 선: 점 사이는 서서히 커지거나 작아짐
+        ex = vol_expr(vks)
+        for j in range(len(auds)):
+            fc.append(f"[aq{j}]volume='{ex}':eval=frame[ao{j}]")
     if fds:                                             # 화면 페이드: 그 구간에서만 서서히 검정·흰색으로 (구간 밖은 그대로)
         fc.append("[vc]" + ",".join(f"fade=t={t}:st={a:.4f}:d={b - a:.4f}:color={c}:enable='between(t,{a:.4f},{b:.4f})'" for a, b, t, c in fds)
                   + f",format={fmt}[v]")
