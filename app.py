@@ -410,7 +410,12 @@ def _ana_size(W, H):
 NUDE_EVERY = 3   # 얼굴·노출 찾기는 3프레임마다 (모자이크 옆 노출·얼굴 위치만 쓰므로 충분)
 
 
-def detect_all(src, job, n, proxy=None, table=None, ana=None):
+def detect_all(src, job, n, proxy=None, table=None, ana=None, skip=None):
+    """skip = [(시작, 끝)] 원본 프레임 (끝 포함): 컷 편집에서 뺀 구간 — 영상은 읽지만 원본 모자이크·노출 찾기는 안 함"""
+    skf = None
+    if skip:
+        sk = sorted(skip)
+        skf = lambda i: any(a <= i <= b for a, b in sk)
     detect = detect_fake_all if FAKE else detect_lada
     if not FAKE:
         get_model(job)
@@ -456,7 +461,7 @@ def detect_all(src, job, n, proxy=None, table=None, ana=None):
         if f is not None:
             if proxy is not None:
                 proxy.put(f)
-            if total % step == 0:
+            if total % step == 0 and not (skf and skf(total)):
                 batch.append(f)
                 bidx.append(total)
             total += 1
@@ -489,9 +494,18 @@ def detect_all(src, job, n, proxy=None, table=None, ana=None):
             el = time.time() - t0
             left = el / max(total, 1) * (n - total)
             job["msg"] = f"원본 모자이크 위치·노출 찾는 중 {total}/{n} 프레임 · {how}{' · 두 장에 한 장' if step > 1 else ''} · 이 단계 남은 시간 약 {fmt_sec(left)}"
+        elif skf and f is not None and total % 300 == 0:   # 뺀 구간을 지나는 중에도 진행 표시
+            job["pct"] = int(total * 50 / max(n, 1))
+            job["msg"] = f"뺀 구간 건너뛰는 중 {total}/{n} 프레임 (찾기 안 함)"
         if f is None:
             break
     fill_to(total)
+    if skf:                                            # 뺀 구간은 '아무것도 없음'으로 (앞 결과가 이어 붙지 않게)
+        for k in range(total):
+            if skf(k):
+                boxes[str(k)], all_boxes[str(k)] = None, []
+                if str(k) in exps:
+                    exps[str(k)] = {"must": [], "faces": []}
     return boxes, all_boxes, exps if (nude is not None and len(exps) == total) else None, total
 
 
@@ -1232,7 +1246,7 @@ def _run_parallel(job, K, n, make_args, target, label, p0=50, p1=99):
     return results
 
 
-def render(src, boxes_json, dst, job, n, times=None):
+def render(src, boxes_json, dst, job, n, times=None, save=True):
     import cover2, pickle
     times = times if times is not None else {}
     cap = cv2.VideoCapture(src)
@@ -1306,9 +1320,12 @@ def render(src, boxes_json, dst, job, n, times=None):
     except Exception:
         traceback.print_exc()
 
-    # 3단계: 그리기 + 저장
-    results, KP = paint_save(src, ells, polys, dst, job, n, W, H, fps, params, times=times)
-    frames_done = sum(r[1] for r in results)
+    # 3단계: 그리기 + 저장 (컷 편집 먼저 한 작업은 건너뜀 — 검수 뒤 수정본으로 한 번에)
+    if save:
+        results, KP = paint_save(src, ells, polys, dst, job, n, W, H, fps, params, times=times)
+        frames_done = sum(r[1] for r in results)
+    else:
+        KP, frames_done = 0, n
     miss = sum(1 for k in range(n) if not all_boxes.get(str(k)))
     covered = sum(1 for e in ells if e)
     return {"frames": frames_done, "missing": miss, "covered": covered, "leak": len(leak),
@@ -1706,6 +1723,10 @@ def run_job(jid, src, params):
             job["hwdec"] = _set_hw(src, job)
             n = int(cv2.VideoCapture(src).get(cv2.CAP_PROP_FRAME_COUNT))
             t0 = time.time()
+            try:                                       # 컷 편집 먼저 한 작업: 뺀 구간 (원본 프레임, 끝 포함)
+                skip_ = [(int(a), int(b)) for a, b in json.loads(params.get("skip") or "[]")]
+            except Exception:
+                skip_ = []
             px = None
             if _need_proxy(src):   # 검수용 미리보기를 위치 찾기와 같이 만듦
                 try:
@@ -1719,7 +1740,7 @@ def run_job(jid, src, params):
                     px = None
             ana = _make_ana(src, os.path.join(JOBS, jid))
             table = []
-            boxes, all_boxes, exps, n2 = detect_all(src, job, n, px, table, ana)
+            boxes, all_boxes, exps, n2 = detect_all(src, job, n, px, table, ana, skip=skip_)
             if n2 <= 0 and _hw_for(src):              # 그래픽카드로 한 장도 못 읽었으면 CPU로 처음부터 다시
                 print("  그래픽카드로 영상을 못 읽어서 CPU로 다시 읽어요", flush=True)
                 os.environ["MOSAIC_HWDEC_ON"] = "0"
@@ -1737,7 +1758,7 @@ def run_job(jid, src, params):
                         pass
                     ana = _make_ana(src, os.path.join(JOBS, jid))
                 table = []
-                boxes, all_boxes, exps, n2 = detect_all(src, job, n, px, table, ana)
+                boxes, all_boxes, exps, n2 = detect_all(src, job, n, px, table, ana, skip=skip_)
                 job["det_how"] = (job.get("det_how") or "").replace("영상 풀기 그래픽카드", "영상 풀기 CPU")
             if n2 <= 0:
                 raise RuntimeError("영상을 한 장도 읽지 못했어요 — 영상 파일이 열리는지 확인해 주세요")
@@ -1772,8 +1793,9 @@ def run_job(jid, src, params):
             out = os.path.join(JOBS, jid, os.path.splitext(os.path.basename(src))[0] + "_cover" + os.path.splitext(src)[1])
             t1 = time.time()
             times = {"detect": round(t_detect, 1)}
-            rep = render(src, bj, out, job, n, times)
+            rep = render(src, bj, out, job, n, times, save=params.get("nosave") != "1")
             rep["t_detect"] = round(t_detect, 1)
+            rep["nosave"] = params.get("nosave") == "1"
             rep["t_cover"] = round(time.time() - t1, 1)
             rep["sec"] = round(time.time() - t0, 1)
             rep["video_sec"] = round(rep["frames"] / rep["fps"], 1)
@@ -1786,7 +1808,10 @@ def run_job(jid, src, params):
             if subs_later:
                 sub_state.pop(jid, None)
                 start_subs(jid, src, params.get("profile"))
-            job.update(pct=100, msg="완료", done=True, out=times.get("out_path", out), report=rep)
+            if params.get("nosave") == "1":            # 컷 편집 먼저 한 작업: 처음 결과 영상은 안 만듦 (자른 뒤의 수정본으로 바로 저장)
+                job.update(pct=100, msg="완료 — 검수 후 '수정본 만들기'로 저장해요", done=True, report=rep)
+            else:
+                job.update(pct=100, msg="완료", done=True, out=times.get("out_path", out), report=rep)
         except Exception as e:
             traceback.print_exc()
             try:   # 자세한 오류 기록을 작업 폴더에 남김 (화면에는 끝부분만 나와서, 원인 찾을 때 이 파일을 봄)
@@ -1990,6 +2015,19 @@ def _start_one(path):
             raise ValueError("영상 파일을 선택해 주세요")
         src = os.path.join(d, os.path.basename(f.filename) or "input.mp4")
         f.save(src)
+    if request.form.get("edit") == "1":                 # 컷 편집 먼저: 아무것도 안 만들고 검수 화면(컷 편집)부터 → 다 자른 뒤 '이대로 만들기'
+        try:
+            info = media.probe(src)
+            json.dump({"src": src, "W": info["W"], "H": info["H"], "fps": info["fps"],
+                       "n": int(round(info.get("duration", 0) * info["fps"])) or int(cv2.VideoCapture(src).get(cv2.CAP_PROP_FRAME_COUNT)),
+                       "out": "", "params": {}, "mode": "edit"}, open(os.path.join(d, "review.json"), "w", encoding="utf-8"), ensure_ascii=False)
+        except Exception as e:
+            raise ValueError("영상을 읽지 못했어요: " + str(e)[:200])
+        pend = {k: v for k, v in request.form.to_dict().items() if k not in ("path", "file", "edit")}
+        json.dump(pend, open(os.path.join(d, "pending.json"), "w", encoding="utf-8"), ensure_ascii=False)
+        state[jid] = {"pct": 100, "msg": "컷 편집 먼저", "done": True, "name": os.path.basename(src), "added": time.time(),
+                      "main": True, "mode": "edit"}
+        return jid
     if request.form.get("mode") == "subs":              # 자막만: 블러 없이 자막 작업만 (검수 화면 대신 자막 화면으로)
         try:
             info = media.probe(src)
@@ -2974,12 +3012,12 @@ def _audio_args(src, idx):
     return ["-map", f"{idx}:a:0"] + tail
 
 
-def _proxy_job(jid, src, dst, n):
+def _proxy_job(jid, src, dst, n, h=540):
     """브라우저가 바로 못 트는 영상(MXF 등)은 검수용 가벼운 미리보기 영상(소리 포함)을 만듦 (프레임 수·속도는 그대로)"""
     tmp = dst + ".part.mp4"
     try:
         p = subprocess.Popen([ffmpeg_exe(), "-y", "-loglevel", "error", "-progress", "pipe:1", "-hwaccel", "auto", "-i", src, "-map", "0:v:0",
-                              "-vf", "scale=-2:540", "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-g", "15",
+                              "-vf", f"scale=-2:{h}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "26" if h <= 540 else "20", "-g", "15",
                               "-pix_fmt", "yuv420p"] + _audio_args(src, 0) + [tmp],
                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         for line in p.stdout:
@@ -3117,7 +3155,8 @@ def review_video_status(jid):
         return jsonify(ready=True, audio="none" if audio_state.get(jid) == -1 else "pending")
     if jid not in proxy_state:
         proxy_state[jid] = 0
-        threading.Thread(target=_proxy_job, args=(jid, r["src"], pav, r["n"]), daemon=True).start()
+        hh = min(1080, int(r.get("H") or 1080)) if r.get("mode") == "edit" else 540   # 컷 편집 먼저: 이 미리보기만 쓰니까 1080p 고화질로
+        threading.Thread(target=_proxy_job, args=(jid, r["src"], pav, r["n"], hh), daemon=True).start()
     return jsonify(ready=False, pct=proxy_state.get(jid, 0))
 
 
@@ -3325,6 +3364,45 @@ def _clip_out(cd, job):
     return _blurred_out(cd, json.load(open(os.path.join(cd, "review.json"), encoding="utf-8")))
 
 
+@app.post("/review/<jid>/generate")
+def review_generate(jid):
+    """컷 편집 먼저 한 작업: 이대로 블러·자막 만들기 (뺀 구간은 원본 모자이크 찾기·받아쓰기를 건너뜀)"""
+    d = _jdir(jid)
+    if not d:
+        return jsonify(error="없는 작업"), 404
+    r = json.load(open(os.path.join(d, "review.json"), encoding="utf-8"))
+    if r.get("mode") != "edit":
+        return jsonify(error="이미 만든 작업이에요"), 400
+    if _busy(jid):
+        return jsonify(error="만드는 중이에요"), 400
+    try:
+        pend = json.load(open(os.path.join(d, "pending.json"), encoding="utf-8"))
+    except Exception:
+        pend = {}
+    try:
+        cut = (json.load(open(os.path.join(d, "edits.json"), encoding="utf-8")).get("cut") or {})
+    except Exception:
+        cut = {}
+    import cutedit
+    rs = cutedit.norm(cut, r["n"])
+    fps = float(r["fps"])
+    json.dump({"frames": rs, "sec": [[a / fps, (b + 1) / fps] for a, b in rs]}, open(os.path.join(d, "skip.json"), "w", encoding="utf-8"))
+    mode = pend.get("mode", "both")
+    src = r["src"]
+    if mode == "subs":                                  # 자막만
+        r["mode"] = "subs"
+        json.dump(r, open(os.path.join(d, "review.json"), "w", encoding="utf-8"), ensure_ascii=False)
+        state[jid] = {"pct": 100, "msg": "자막만 만들기", "done": True, "name": os.path.basename(src), "added": time.time(),
+                      "main": True, "mode": "subs"}
+        start_subs(jid, src, pend.get("profile"))
+        return jsonify(ok=True, job=jid, mode="subs")
+    params = dict(pend, subs="1" if mode == "both" else "0", nosave="1", skip=json.dumps(rs))
+    state[jid] = {"pct": 0, "msg": "앞 작업이 끝나길 기다리는 중", "done": False, "name": os.path.basename(src),
+                  "added": time.time(), "main": True, "subs_on": mode == "both", "from_edit": True}
+    threading.Thread(target=run_job, args=(jid, src, params), daemon=True).start()
+    return jsonify(ok=True, job=jid, mode=mode)
+
+
 @app.post("/review/<jid>/edits")
 def review_save(jid):
     d = _jdir(jid)
@@ -3380,7 +3458,7 @@ def _fix_one(d, job, burn=False, times=None, sub=False):
             raise RuntimeError("입힐 한국어 자막이 없어요")
         subs_ = {"cues": cues, "style": subrender.load_style()}
     out = os.path.join(d, os.path.splitext(os.path.basename(r["src"]))[0] + ("_fix" if blur else "") + ("_sub" if burn else "")
-                       + os.path.splitext(r["src"])[1])
+                       + ("" if (blur or burn) else "_cut") + os.path.splitext(r["src"])[1])   # 컷만 반영: 원본과 같은 이름이 되지 않게
     import cutedit
     cut = dict(edits.get("cut") or {})
     if not sub and cut.get("ins"):                 # 끼워 넣을 영상에 블러 작업이 있으면 그 결과(블러 들어간 것)를 끼워 넣음

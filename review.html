@@ -70,6 +70,8 @@
   kbd{font:600 13px/1 inherit;font-family:inherit;color:var(--ink);background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-bottom-width:2px;border-radius:4px;padding:3px 5px;white-space:nowrap}
   #msg{position:fixed;top:50px;left:50%;transform:translateX(-50%);z-index:60;pointer-events:none;font-size:14px;color:var(--sub);background:rgba(28,25,23,.94);border:1px solid var(--line);border-radius:8px;padding:4px 12px;max-width:80vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity .3s}
   #msg:empty{display:none}#msg.gone{opacity:0}
+  #genBar{position:fixed;top:50px;left:50%;transform:translateX(-50%);z-index:59;background:#1e1b4b;border:1px solid #6366f1;color:#e0e7ff;border-radius:10px;padding:8px 14px;font-size:14px;display:none;min-width:420px;max-width:80vw}
+  #genBar .gb{height:6px;background:#312e81;border-radius:3px;margin-top:6px;overflow:hidden}#genBar .gb i{display:block;height:100%;background:#818cf8;width:0}
   header{flex-wrap:nowrap!important}
   #menus{display:flex;gap:2px;margin-right:6px}
   .mw{position:relative}
@@ -115,6 +117,7 @@
   <button id="bUndo" title="되돌리기 (Ctrl+Z)">↶</button><button id="bRedo" title="다시 실행 (Ctrl+Shift+Z)">↷</button>
   <span id="hidBtns" style="display:none"><button id="bDraw">새 블러</button><button id="bResetAll" title="검수에서 고친 블러·표시를 모두 지우고 처음 만든 상태로">처음 상태로</button><button id="bWf" title="이 작업(블러·자막·컷 편집)을 작업 파일로 저장해요. 공유 폴더(NAS)를 정해 뒀으면 거기에, 아니면 내려받기로. 영상은 안 들어가요">작업 파일 저장</button></span>
   <a id="toSubs" href="#" target="_blank" style="color:var(--acc);text-decoration:none;border:1px solid var(--acc);border-radius:8px;padding:6px 11px">자막 편집 →</a>
+  <button id="bGen" class="main" style="display:none" title="자르기·끼워 넣기를 다 했으면 눌러요. 뺀 구간은 원본 모자이크 찾기·받아쓰기를 건너뛰어요">▶ 이대로 블러·자막 만들기</button>
   <button id="bRender" class="main">수정본 만들기</button>
   <span id="saved" style="font-size:13px;white-space:nowrap"></span><span id="msg"></span>
 </header>
@@ -2317,6 +2320,33 @@ KEYMAP.init("review", [
 ].map(([id, label, def]) => ({ id, label, def })));
 $("bKeys").onclick = () => KEYMAP.open();
 $("bRedo").onclick = redo;
+// ---------- 컷 편집 먼저: 다 자른 뒤 이대로 블러·자막 만들기 ----------
+function editMode() {
+  $("bGen").style.display = ""; $("bRender").textContent = "컷만 반영해 저장"; $("bRender").classList.remove("main");
+  $("bRender").title = "블러·자막 없이 자르기·끼워 넣기만 반영한 영상을 저장해요";
+  accOpen("cut", true);
+  if (!document.getElementById("genBar")) { const g = document.createElement("div"); g.id = "genBar"; document.body.appendChild(g); }
+  fetch(`/status/${MAIN}`).then(r => r.json()).then(s => { if (s && !s.error && s.done === false) genPoll(); }).catch(() => {});   // 이미 만드는 중이면 진행 표시
+  msg("컷 편집 먼저 하는 중 — 자르기·끼워 넣기를 다 한 뒤 위의 '▶ 이대로 블러·자막 만들기'를 누르세요", "ok");
+}
+function genBar(t, pct) { const g = $("genBar"); g.style.display = "block"; g.innerHTML = `<div>${esc(t)}</div><div class="gb"><i style="width:${Math.max(0, Math.min(100, pct || 0))}%"></i></div>`; }
+function genPoll() {
+  fetch(`/status/${MAIN}`).then(r => r.json()).then(s => {
+    if (s.error) { genBar("만들기 실패: " + s.error, 0); $("bGen").disabled = false; return; }
+    if (s.done) { genBar("다 만들었어요 — 블러 검수 화면으로 다시 열어요", 100); setTimeout(() => location.reload(), 1200); return; }
+    genBar(`블러 만드는 중 ${s.pct || 0}% · ${s.msg || ""}`, s.pct); $("bGen").disabled = true; setTimeout(genPoll, 2000);
+  }).catch(() => setTimeout(genPoll, 4000));
+}
+$("bGen").onclick = () => {
+  const rs = CUT().cuts, secs = rs.reduce((p, [a, b]) => p + (b - a + 1), 0) / MF;
+  if (!confirm(`지금 컷 편집대로 블러·자막을 만들어요.\n\n뺀 구간 ${rs.length}곳 (모두 ${Math.round(secs / 60)}분 ${Math.round(secs % 60)}초)은 원본 모자이크 찾기·받아쓰기를 건너뛰어요.\n만든 뒤에 구간을 다시 살리면 그 부분은 블러·자막이 없으니, 자르기를 다 하고 누르세요.\n\n시작할까요?`)) return;
+  $("bGen").disabled = true;
+  flushSave().then(() => fetch(`/review/${MAIN}/generate`, { method: "POST" })).then(r => r.json()).then(r => {
+    if (r.error) throw r.error;
+    if (r.mode === "subs") { msg("자막을 만들기 시작했어요 — 자막 화면에서 이어서 해요", "ok"); setTimeout(() => location.href = `/review/${MAIN}/subtitles`, 1500); return; }
+    genPoll();
+  }).catch(e => { msg("시작 못 했어요: " + e, "bad"); $("bGen").disabled = false; });
+};
 $("bFadeOut").onclick = () => addFade("out"); $("bFadeIn").onclick = () => addFade("in");
 
 // ---------- 위 메뉴 · 오른쪽 클릭 메뉴 · 기능 찾기(Ctrl+K) · 오른쪽 칸 접기 ----------
@@ -2476,6 +2506,7 @@ fetch(`/review/${JID}/data`).then(r => r.json()).then(d => {
   for (const fr of PLAN) for (const e of fr) if (e[3] != null && e[2] >= 1) REAL.add(e[3]);
   MAIN_ED = ED; CTX[MAIN] = { M, SEG, PLAN, ED, REAL, hist, src: "", raw: false };   // 본편 (끼워 넣은 영상은 그 구간에 들어갈 때 불러옴)
   buildPieces(); showPieceInfo();
+  if (M.mode === "edit") editMode();
   tlSpan = Math.min(GN, Math.round(MF * 20));
   setMute(false);
   let started = false;

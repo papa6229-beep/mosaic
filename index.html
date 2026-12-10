@@ -202,6 +202,8 @@
       <div style="flex:1"><label>자막 컨셉 · <a href="/subtitle-style" target="_blank">고치기</a></label><select id="profile" class="psel"></select></div>
     </div>
 
+    <div class="opt" id="o_edit" style="margin-top:10px"><div class="t"><b>✂ 컷 편집 먼저 하기</b><small>바로 만들지 않고 검수 화면에서 자르기·끼워 넣기부터 → 다 하고 '이대로 블러·자막 만들기'를 누르면 시작 (뺀 구간은 안 만들어서 빨라요)</small></div><div class="sw"></div></div>
+
     <button class="go" id="go">만들기 시작</button>
 
     <details class="setbox" id="setbox">
@@ -331,6 +333,8 @@ function openWf(w, src, choose) {
 loadWf();
 $("o_copy").onclick = () => { $("o_copy").classList.toggle("on"); try { localStorage.setItem("copySave", $("o_copy").classList.contains("on") ? "1" : "0"); } catch (e) {} };
 try { if (localStorage.getItem("copySave") === "1") $("o_copy").classList.add("on"); } catch (e) {}
+$("o_edit").onclick = () => { $("o_edit").classList.toggle("on"); updGo(); try { localStorage.setItem("editFirst", $("o_edit").classList.contains("on") ? "1" : "0"); } catch (e) {} };
+try { if (localStorage.getItem("editFirst") === "1") $("o_edit").classList.add("on"); } catch (e) {}
 $("o_fast").onclick = () => { $("o_fast").classList.toggle("on"); try { localStorage.setItem("fastScan", $("o_fast").classList.contains("on") ? "1" : "0"); } catch (e) {} };
 try { if (localStorage.getItem("fastScan") === "1") $("o_fast").classList.add("on"); } catch (e) {}
 const MODE_HELP = { both: "블러를 먼저 시작하고, 자막은 메모리가 넉넉하면 같이 · 빠듯하면 블러가 끝난 뒤에 자동으로",
@@ -376,7 +380,8 @@ function showPicked() {
   $("picked").querySelectorAll("button").forEach(b => b.onclick = () => { files.splice(+b.dataset.i, 1); showPicked(); });
   updGo();
 }
-function updGo() { const n = files.length + paths().length; $("go").textContent = n > 1 ? `${n}개 차례대로 만들기` : "만들기 시작"; }
+function updGo() { const n = files.length + paths().length, ed = $("o_edit").classList.contains("on");
+  $("go").textContent = ed ? (n > 1 ? `${n}개 컷 편집 열기` : "컷 편집 열기") : n > 1 ? `${n}개 차례대로 만들기` : "만들기 시작"; }
 $("path").oninput = updGo;
 
 function form() {
@@ -389,6 +394,7 @@ function form() {
   fd.append("mode", mode);
   fd.append("profile", $("profile").value || "");
   fd.append("lang", lang);
+  if ($("o_edit").classList.contains("on")) fd.append("edit", "1");
   return fd;
 }
 const uploads = {};      // 올리는 중인 파일 (화면 표시용)
@@ -458,10 +464,11 @@ function jobCard(j, wait) {
   }
   if (j.done && !j.error) {
     const r = j.report || {};
+    if (j.mode === "edit") return h + `<div class="acts"><a class="btn pri" href="/review/${j.jid}" target="_blank">✂ 컷 편집 열기</a></div><div class="m" style="margin-top:6px">자르기·끼워 넣기를 다 한 뒤 그 화면에서 '이대로 블러·자막 만들기'</div></div>`;
     h += j.mode === "subs" ? `<div class="acts"><a class="btn pri" href="/review/${j.jid}/subtitles" target="_blank">자막 보기·고치기</a></div>`
       : `<div class="acts"><a class="btn pri" href="/review/${j.jid}" target="_blank">블러 검수·수정</a>
       ${s ? `<a class="btn blue" href="/review/${j.jid}/subtitles" target="_blank">자막 보기·고치기</a>` : ""}
-      <a class="btn" href="/download/${j.jid}">결과 영상 받기</a></div>`;
+      ${r.nosave ? "" : `<a class="btn" href="/download/${j.jid}">결과 영상 받기</a>`}</div>`;
     if (r.frames) h += `<details class="rep"><summary>작업 기록 · 전체 ${fmt(r.sec)} (영상 길이의 ${(r.sec / r.video_sec).toFixed(1)}배)</summary>
       <div><span>영상 길이</span><span>${fmt(r.video_sec)}</span></div>
       <div><span>덮은 프레임 / 전체</span><span>${r.covered} / ${r.frames}</span></div>
@@ -487,7 +494,7 @@ function loadJobs() {
     if (!js.length) { $("jobs").innerHTML = '<div class="empty">아직 만든 작업이 없어요</div>'; return; }
     $("jobs").innerHTML = js.map(j => `<div class="row"><div class="info"><b title="${esc(j.name)}">${esc(j.name)}</b>
       <small>${fmt(j.sec)} · ${new Date(j.t * 1000).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}${j.edited ? " · <i>검수에서 고친 내용 있음</i>" : ""}</small></div>
-      ${j.mode === "subs" ? '<span class="badge">자막만</span>' : `<a class="lk" href="/review/${j.jid}" target="_blank">블러 검수</a>`}
+      ${j.mode === "subs" ? '<span class="badge">자막만</span>' : j.mode === "edit" ? `<a class="lk" href="/review/${j.jid}" target="_blank">✂ 컷 편집 (아직 안 만듦)</a>` : `<a class="lk" href="/review/${j.jid}" target="_blank">블러 검수</a>`}
       <a class="lk" href="/review/${j.jid}/subtitles" target="_blank">자막</a>
       <button class="ib" data-reset="${j.jid}" title="처음 상태로 되돌리기 — 검수에서 고친 블러와 자막을 지우고 갓 만든 상태로">${IC.undo}</button>
       <button class="ib del" data-del="${j.jid}" title="이 작업 지우기">${IC.del}</button></div>`).join("");
@@ -525,7 +532,7 @@ function setupPoll(d) {
 $("setupBtns").querySelectorAll("button").forEach(b => b.onclick = () =>
   post("/setup", { what: b.dataset.w }).then(d => { if (b.dataset.w === "later") $("setup").classList.add("hide"); else setTimeout(() => fetch("/setup").then(r => r.json()).then(setupPoll), 300); }));
 fetch("/setup").then(r => r.json()).then(setupPoll).catch(() => {});
-setMode(mode); loadJobs(); pollQ();
+setMode(mode); loadJobs(); pollQ(); updGo();
 (function ver() {   // 지금 쓰는 판 (언제 만든 판인지 + 최신인지)
   fetch("/version").then(r => r.json()).then(v => {
     const e = $("ver"); if (!v.ver) return;

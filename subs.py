@@ -164,8 +164,17 @@ class _DlWatch:
 
 # ---------------- 소리 꺼내기 ----------------
 LEVEL = "anull"     # 소리는 손대지 않음 (WhisperJAV: 소리를 가공하면 오히려 정확도가 떨어질 수 있음)
-def extract_audio(src, wav, job=None, ss=None, t=None):
-    """원본에서 말소리를 16kHz 모노로 꺼냄 (방송용 MXF처럼 소리 트랙이 여러 개면 앞의 두 트랙을 합침)"""
+def skip_secs(d):
+    """컷 편집 먼저 한 작업: 빼기로 한 구간(초) — 받아쓰기·번역을 안 함"""
+    try:
+        return [(float(a), float(b)) for a, b in json.load(open(os.path.join(d, "skip.json"), encoding="utf-8")).get("sec", []) if float(b) > float(a)]
+    except Exception:
+        return []
+
+
+def extract_audio(src, wav, job=None, ss=None, t=None, mute=None):
+    """원본에서 말소리를 16kHz 모노로 꺼냄 (방송용 MXF처럼 소리 트랙이 여러 개면 앞의 두 트랙을 합침).
+    mute = [(시작초, 끝초)]: 그 구간은 소리를 0으로 (뺄 구간 — 말소리 찾기가 바로 건너뜀)"""
     import media
     info = media.probe(src)
     ff = media.ffmpeg_exe()
@@ -174,11 +183,12 @@ def extract_audio(src, wav, job=None, ss=None, t=None):
     if not auds:
         raise RuntimeError("이 영상에는 소리가 없어요")
     mono = lambda l: "mono" in l or "1 channels" in l
+    mf = (",volume=0:enable='" + "+".join(f"between(t,{x:.3f},{y:.3f})" for x, y in mute) + "'") if mute else ""
     if len(auds) >= 2 and mono(auds[0]) and mono(auds[1]):
-        a = ["-filter_complex", "[0:a:0][0:a:1]amerge=inputs=2,pan=mono|c0=0.5*c0+0.5*c1,aresample=async=1:first_pts=0," + LEVEL + "[a]",
+        a = ["-filter_complex", "[0:a:0][0:a:1]amerge=inputs=2,pan=mono|c0=0.5*c0+0.5*c1,aresample=async=1:first_pts=0," + LEVEL + mf + "[a]",
              "-map", "[a]"]
     else:   # first_pts=0: 소리가 화면보다 늦게 시작하는 영상이면 앞을 무음으로 채워서 시간을 화면과 맞춤
-        a = ["-map", "0:a:0", "-ac", "1", "-af", "aresample=async=1:first_pts=0," + LEVEL]
+        a = ["-map", "0:a:0", "-ac", "1", "-af", "aresample=async=1:first_pts=0," + LEVEL + mf]
     m = re.search(r"Duration:\s*(\d+):(\d+):([\d.]+)", err)
     dur = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else 0
     # 원본 파일을 처음부터 끝까지 읽어야 해서(방송용 MXF는 수십 GB) 시간이 걸림 → 어디까지 읽었는지 보여 줌
@@ -1153,7 +1163,7 @@ def make_subtitles(src, out_json, job=None, profile=None, retranslate=False, fre
             _log(job, f"받아쓴 결과({len(lines)}줄)를 다시 써요 (처음부터 받아쓰지 않음)", 50)
             if not os.path.exists(wav):
                 _log(job, "놓친 곳 다시 듣기용 소리 꺼내는 중", 50)
-                extract_audio(src, wav, job)
+                extract_audio(src, wav, job, mute=skip_secs(d))
             t_re = time.time()
             lines = relisten(wav, lines, job)
             times["다시 듣기"] = round(time.time() - t_re)
@@ -1172,7 +1182,7 @@ def make_subtitles(src, out_json, job=None, profile=None, retranslate=False, fre
             _log(job, f"받아 적은 {len(lines)}줄로 번역만 다시 해요 (컨셉: {prof.get('name', '')})", 60)
         else:
             _log(job, "말소리 꺼내는 중", 1)
-            extract_audio(src, wav, job)
+            extract_audio(src, wav, job, mute=skip_secs(d))
             import wave
             with wave.open(wav) as w:
                 dur = w.getnframes() / float(w.getframerate())
@@ -1184,6 +1194,9 @@ def make_subtitles(src, out_json, job=None, profile=None, retranslate=False, fre
                 lines = relisten(wav, lines, job)
                 times["다시 듣기"] = round(time.time() - t_re)
             json.dump({"lines": lines, "translated": False, "asr": aid}, open(out_json, "w", encoding="utf-8"), ensure_ascii=False)
+        sk = skip_secs(d)
+        if sk:                                             # 컷 편집에서 뺀 구간의 줄은 버림 (번역도 안 함)
+            lines = [l for l in lines if not any(a <= (l["start"] + l["end"]) / 2 <= b for a, b in sk)]
         raw = [dict(l) for l in lines]                    # 받아쓰기 원본 (나중에 번역만 다시 할 때 씀)
         f0 = None
         try:                                               # 목소리 높이로 남/여 구분 (하이픈 자막용) — 기록은 작업 폴더에 보관
@@ -1191,7 +1204,7 @@ def make_subtitles(src, out_json, job=None, profile=None, retranslate=False, fre
             f0c = os.path.join(d, "voice_f0.npy")
             if not os.path.exists(f0c) and not os.path.exists(wav):
                 _log(job, "목소리 구분용 소리 꺼내는 중", 60)
-                extract_audio(src, wav, job)
+                extract_audio(src, wav, job, mute=skip_secs(d))
             _log(job, "남자·여자 목소리 구분 중", 60)
             f0 = voice.pitch_track(wav, f0c)
         except Exception:
