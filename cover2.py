@@ -1335,8 +1335,33 @@ def _ell_from(cx, cy, rx, ry, ang):
     return _ell((cx, cy), max(rx, 5.0), max(ry, 5.0), ang)
 
 
+def pchip(xs, ys, x):
+    """점들을 지나는 부드러운 곡선 (점과 점 사이에서 값이 넘치거나 되돌아가지 않음). 검수 화면(pchip)과 같은 식"""
+    n = len(xs)
+    if n == 1 or x <= xs[0]:
+        return ys[0]
+    if x >= xs[-1]:
+        return ys[-1]
+    h = [max(1e-9, xs[i + 1] - xs[i]) for i in range(n - 1)]
+    d = [(ys[i + 1] - ys[i]) / h[i] for i in range(n - 1)]
+    m = [0.0] * n
+    m[0], m[-1] = d[0], d[-1]
+    for i in range(1, n - 1):
+        if d[i - 1] * d[i] <= 0:
+            m[i] = 0.0
+        else:
+            w1, w2 = 2 * h[i] + h[i - 1], h[i] + 2 * h[i - 1]
+            m[i] = (w1 + w2) / (w1 / d[i - 1] + w2 / d[i])
+    i = 0
+    while i < n - 2 and x > xs[i + 1]:
+        i += 1
+    t = (x - xs[i]) / h[i]
+    t2, t3 = t * t, t * t * t
+    return (2 * t3 - 3 * t2 + 1) * ys[i] + (t3 - 2 * t2 + t) * h[i] * m[i] + (-2 * t3 + 3 * t2) * ys[i + 1] + (t3 - t2) * h[i] * m[i + 1]
+
+
 def edit_offset(ed, f):
-    """그 프레임에서의 이동·크기·회전(라디안)·길이 배율(sx)·폭 배율(sy). 키프레임이 있으면 키프레임 사이를 직선으로 부드럽게 잇고, 처음·끝 바깥은 가까운 키프레임 그대로"""
+    """그 프레임에서의 이동·크기·회전(라디안)·길이 배율(sx)·폭 배율(sy). 키프레임이 있으면 키프레임 사이를 곡선으로 부드럽게 잇고, 처음·끝 바깥은 가까운 키프레임 그대로"""
     ed = ed or {}
     keys = sorted(ed.get("keys") or [], key=lambda k: k["f"])
     g = lambda k: (float(k.get("dx", 0.0)), float(k.get("dy", 0.0)), float(k.get("scale", 1.0)), float(k.get("rot", 0.0)),
@@ -1347,12 +1372,8 @@ def edit_offset(ed, f):
         return g(keys[0])
     if f >= keys[-1]["f"]:
         return g(keys[-1])
-    for k0, k1 in zip(keys[:-1], keys[1:]):
-        if k0["f"] <= f <= k1["f"]:
-            t = (f - k0["f"]) / max(1, k1["f"] - k0["f"])
-            a, b = g(k0), g(k1)
-            return tuple(a[q] + (b[q] - a[q]) * t for q in range(6))
-    return g(keys[-1])
+    xs, gs = [k["f"] for k in keys], [g(k) for k in keys]
+    return tuple(pchip(xs, [v[q] for v in gs], f) for q in range(6))
 
 
 def _axesA(A):
@@ -1411,12 +1432,62 @@ def apply_edits(ells, segtab, edits, n):
                 if i == st["end"]:
                     first[sid][1] = e
 
-    def tf(e, ed, f):
-        dx, dy, sc, rot, sx, sy = edit_offset(ed, f)
+    def tf0(e, o):
+        dx, dy, sc, rot, sx, sy = o
+        return np.asarray(e[0], float) + (dx, dy), _rotA(_stretchA(e[1], sx, sy) / (sc ** 2), rot)
+
+    def base_near(sid, f):                                   # 그 구간의 원래 타원 (그 프레임에 없으면 구간 안 가장 가까운 프레임)
+        bs = base.get(sid) or {}
+        if not bs:
+            return None
+        st = segtab[sid]
+        fr = max(st["start"], min(st["end"], f))
+        if fr in bs:
+            return bs[fr]
+        return bs[min(bs, key=lambda q: abs(q - fr))]
+
+    kcache = {}
+
+    def key_abs(sid, ed, f):
+        """키프레임이 2개 이상: 키와 키 사이는 '키에 찍힌 실제 자리·크기·모양'끼리만 곡선으로 이음 (처음 생성된 위치는 안 봄 → 튀지 않음).
+        키 바깥은 None (맞닿은 키의 옮긴 만큼을 유지한 채 모자이크를 따라감). 검수 화면(keyAbsAt)과 같은 규칙"""
+        keys = sorted(ed.get("keys") or [], key=lambda k: k["f"])
+        if len(keys) < 2 or f <= keys[0]["f"] or f >= keys[-1]["f"]:
+            return None
+        if sid not in kcache:
+            st_ = []
+            for k in keys:
+                e = base_near(sid, k["f"])
+                if e is None:
+                    kcache[sid] = None
+                    break
+                c, A = tf0(e, edit_offset({k_: v for k_, v in k.items() if k_ != "f"}, 0))
+                S = np.linalg.inv(A)
+                st_.append([c[0], c[1], S[0, 0], S[0, 1], S[1, 1]])
+            else:
+                kcache[sid] = ([k["f"] for k in keys], st_)
+        if kcache.get(sid) is None:
+            return None
+        xs, st_ = kcache[sid]
+        v = [pchip(xs, [r[q] for r in st_], f) for q in range(5)]
+        S = np.array([[v[2], v[3]], [v[3], v[4]]])
+        if not (S[0, 0] > 0 and S[1, 1] > 0 and np.linalg.det(S) > 0):     # 혹시 모양이 깨지면 직선으로
+            i = 0
+            while i < len(xs) - 2 and f > xs[i + 1]:
+                i += 1
+            t = (f - xs[i]) / max(1, xs[i + 1] - xs[i])
+            w = [st_[i][q] + (st_[i + 1][q] - st_[i][q]) * t for q in range(5)]
+            v[0], v[1] = w[0], w[1]
+            S = np.array([[w[2], w[3]], [w[3], w[4]]])
+        return np.array([v[0], v[1]]), np.linalg.inv(S)
+
+    def tf(e, ed, f, sid=None):
+        ab = key_abs(sid, ed, f) if sid is not None else None
+        c, A = ab if ab is not None else tf0(e, edit_offset(ed, f))
         pn = ed.get("pin")                                   # 위치 고정: 고정한 프레임부터 구간 끝까지 이 자리
-        c = np.asarray(pn[:2], float) if pn and f >= (pn[2] if len(pn) > 2 else -1) else np.asarray(e[0], float) + (dx, dy)
-        A = _rotA(_stretchA(e[1], sx, sy) / (sc ** 2), rot)
-        return [c.tolist(), A.tolist()]
+        if pn and f >= (pn[2] if len(pn) > 2 else -1):
+            c = np.asarray(pn[:2], float)
+        return [np.asarray(c, float).tolist(), np.asarray(A, float).tolist()]
 
     for i in range(n):
         for e in ells[i]:
@@ -1435,7 +1506,7 @@ def apply_edits(ells, segtab, edits, n):
                 continue                                  # 기간을 바꿨으면 원래 페이드는 버리고 새로 붙임
             if inside and not (a <= i <= b):
                 continue
-            c, A = tf(e, ed, i)
+            c, A = tf(e, ed, i, sid)
             out[i].append((c, A, e[2], sid, float(ed.get("blur", 1.0)), float(ed.get("fea", 1.0))))
     for sid, ed in se.items():
         if ed.get("del") or sid not in segtab or segtab[sid] is None or sid not in first:
@@ -1451,18 +1522,18 @@ def apply_edits(ells, segtab, edits, n):
         kf = float(ed.get("fea", 1.0))
         for i in range(max(0, a), min(n, b + 1)):
             if i < st["start"]:
-                c, A = tf(first[sid][0], ed, i)
+                c, A = tf(first[sid][0], ed, i, sid)
                 out[i].append((c, A, 1.0, sid, kb, kf))
             elif i > st["end"]:
-                c, A = tf(first[sid][1], ed, i)
+                c, A = tf(first[sid][1], ed, i, sid)
                 out[i].append((c, A, 1.0, sid, kb, kf))
         for m, w in zip((a - 3, a - 2, a - 1), FADE):
             if 0 <= m < n:
-                c, A = tf(es_, ed, m)
+                c, A = tf(es_, ed, m, sid)
                 out[m].append((c, A, w, sid, kb, kf))
         for m, w in zip((b + 1, b + 2, b + 3), FADE[::-1]):
             if 0 <= m < n:
-                c, A = tf(ee_, ed, m)
+                c, A = tf(ee_, ed, m, sid)
                 out[m].append((c, A, w, sid, kb, kf))
     for k, ad in enumerate((edits or {}).get("added", [])):
         if ad.get("del"):
