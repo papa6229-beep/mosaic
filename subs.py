@@ -618,6 +618,24 @@ def _ko_sound(w):
                  or c in ("하아", "흐응", "으응", "아앙", "하앙", "흐아", "히잉", "아응", "하읏", "흐읏", "후우")))
 
 
+# 자주 틀리는 맞춤법 (자막팀 요청) — 언제나 틀린 표기만 (문맥 따라 맞을 수도 있는 건 안 넣음). 검수 화면 '맞춤법 고치기'도 같은 목록
+SPELL = [("되요", "돼요"), ("됬", "됐"), ("어떻해", "어떡해"), ("몇일", "며칠"), ("않돼", "안 돼"), ("안돼", "안 돼"),
+         ("웬지", "왠지"), ("왠만", "웬만"), ("금새", "금세"), ("오랫만", "오랜만"), ("어의없", "어이없"), ("뵈요", "봬요"),
+         ("할려고", "하려고"), ("할려면", "하려면"), ("설레임", "설렘"), ("바램", "바람"), ("희안", "희한"), ("일일히", "일일이"),
+         ("깨끗히", "깨끗이"), ("곰곰히", "곰곰이"), ("짜집기", "짜깁기"), ("내꺼", "내 거"), ("니꺼", "네 거")]
+
+
+def fix_spelling(t):
+    for a, b in SPELL:
+        t = t.replace(a, b)
+    out = []                                               # 'ㄹ께 → ㄹ게', 'ㄹ껄 → ㄹ걸' (할께·갈께·할껄)
+    for i, ch in enumerate(t):
+        if ch in "께껄" and i > 0 and 0 <= ord(t[i - 1]) - 0xAC00 < 11172 and (ord(t[i - 1]) - 0xAC00) % 28 == 8:
+            ch = "게" if ch == "께" else "걸"
+        out.append(ch)
+    return "".join(out)
+
+
 def clean_ko(t):
     """번역 결과 정리: 일본어 문장부호·쓸데없는 기호 지우기, 줄 앞뒤 말줄임표 지우기 (방송본부 자막처럼). 화자 표시 ' || ' 는 남김"""
     t = (t or "").replace("‖", "||")
@@ -635,7 +653,7 @@ def clean_ko(t):
         p = re.sub(r"\s*,\s*,", ",", p).strip(" ,")
         if re.search(r"[가-힣A-Za-z0-9]", p):
             parts.append(p)
-    return " || ".join(parts)
+    return fix_spelling(" || ".join(parts))
 
 
 def _parse(out, n):
@@ -910,7 +928,7 @@ class Translator:
 
 
 BATCH = 16      # 한 번에 번역하는 줄 수 (한 번 부를 때 많이 묶을수록 빠름)
-CTX = 4         # 같이 보여 주는 앞 대사 수
+CTX = 8         # 같이 보여 주는 앞 대사 수 (자막팀: 어색한 번역 → 앞 흐름을 더 보고 번역)
 
 
 FIX_SYSTEM = ("You proofread Japanese speech-recognition output from a Japanese adult video, before it is translated. "
@@ -1010,6 +1028,28 @@ def translate_lines(lines, job=None, tr=None, f0=None, prof=None, skip_fix=False
             _log(job, f"한국어로 번역 중 {n}/{len(lines)}줄 · 남은 시간 약 {int(left // 60)}분 {int(left % 60)}초 · 번역 모델 초당 {sp_:.0f}토큰, {nc_}번 호출"
                  + (f", 생각함 {th_}번" if th_ else ", 생각 안 함") + (f" · {tr.where}" if getattr(tr, "where", "") else ""),
                  75 + int(n * 24 / max(len(lines), 1)))
+        try:                                              # 일본어 소리가 그대로 한글로 남은 줄 → 그 줄만 뜻으로 다시 번역 (안 되면 '확인 필요' 표시)
+            import translit
+            redo = [i for i, l in enumerate(lines) if l.get("ko") and translit.hits(l["src"], l["ko"])]
+            for k in range(0, len(redo), BATCH):
+                ids = redo[k:k + BATCH]
+                _log(job, f"일본어 소리를 그대로 옮긴 줄 다시 번역 중 {min(k + BATCH, len(redo))}/{len(redo)}줄", 99)
+                bad_w = sorted({w for i in ids for w in translit.hits(lines[i]["src"], lines[i]["ko"])})
+                note = ("\nIMPORTANT: a previous attempt wrote Japanese SOUNDS in Hangul instead of translating ("
+                        + ", ".join(bad_w[:12]) + "). Translate the MEANING of every word into natural Korean.")
+                ctx = [(lines[j]["src"], lines[j].get("ko", "")) for j in range(max(0, ids[0] - CTX), ids[0])]
+                try:
+                    kos = tr.translate([clean_ja(lines[i]["src"]) for i in ids], ctx, lines[ids[0]].get("lang", "ja"), extra + note)
+                except Exception as e:
+                    print("다시 번역 실패:", e)
+                    kos = [None] * len(ids)
+                for i, ko in zip(ids, kos):
+                    if ko and not translit.hits(lines[i]["src"], ko):
+                        lines[i]["ko"] = profiles.apply_replace(ko, prof) if prof else ko
+                    else:
+                        lines[i]["tl"] = translit.hits(lines[i]["src"], ko or lines[i]["ko"]) or True
+        except Exception as e:
+            print("소리 그대로 검사 실패 (건너뜀):", e)
         alts = [i for i, l in enumerate(lines) if l.get("alt")]     # 다르게 들은 말도 미리 번역해 둠 → 화면의 '이 말로 바꾸기'가 바로 바뀜
         for k in range(0, len(alts), BATCH):
             ids = alts[k:k + BATCH]
@@ -1089,6 +1129,82 @@ def _chunks(t):
     return out
 
 
+def _voiced(wav, hop=0.01):
+    """10ms마다 '소리 있음' 여부 (말소리 대역 크기가 바닥 소음보다 12dB 넘게 크면 있음)"""
+    import numpy as np, wave as wv
+    with wv.open(wav) as w:
+        sr = w.getframerate()
+        x = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768
+    n = int(sr * hop)
+    m = len(x) // n
+    if m < 10:
+        return None
+    fr = x[:m * n].reshape(m, n)
+    fr = fr - fr.mean(1, keepdims=True)
+    d = np.diff(fr, axis=1)                                  # 낮은 웅웅거림은 덜 보게 (간단한 고역 통과)
+    e = 10 * np.log10((d * d).mean(1) + 1e-10)
+    floor = float(np.percentile(e, 20))
+    v = e > floor + 12
+    k = np.ones(5)                                          # 50ms 안의 짧은 틈·잡음은 메움
+    v = np.convolve(v.astype(float), k, "same") >= 3
+    return v
+
+
+def snap_times(lines, wav, job=None):
+    """줄 시작·끝을 실제 말소리 시작·끝에 맞춤 (자막팀: 소리 없는 곳부터 자막이 뜸 / 말이 끝났는데 남음).
+    많이 옮기지 않음 (시작 앞뒤 0.6초, 끝 앞뒤 0.8초 안에서만) · 앞뒤 줄과 겹치지 않게"""
+    try:
+        v = _voiced(wav)
+    except Exception:
+        return lines
+    if v is None or not lines:
+        return lines
+    H, N = 0.01, len(v)
+    idx = lambda t: max(0, min(N - 1, int(round(t / H))))
+    moved = 0
+    for i, l in enumerate(lines):
+        s0, e0 = float(l["start"]), float(l["end"])
+        prev_end = float(lines[i - 1]["end"]) if i > 0 else 0.0
+        next_st = float(lines[i + 1]["start"]) if i + 1 < len(lines) else N * H
+        glued_prev = i > 0 and abs(prev_end - s0) < 0.06          # 한 문장을 나눈 줄끼리 맞붙은 곳은 그대로
+        glued_next = i + 1 < len(lines) and abs(next_st - e0) < 0.06
+        s, e = s0, e0
+        if not glued_prev:
+            a = idx(s0)
+            if not v[a]:                                    # 시작이 조용한 곳 → 뒤에 말소리가 시작되면 거기로
+                j = next((k for k in range(a, min(N, a + 60)) if v[k]), None)
+                if j is not None and j * H < e0 - 0.3:
+                    s = j * H - 0.05
+            else:                                           # 시작이 말 한가운데 → 앞에서 말이 시작된 곳으로
+                j = a
+                while j > 0 and v[j - 1] and (a - j) < 60:
+                    j -= 1
+                if j > 0 and (a - j) < 60:
+                    s = j * H - 0.05
+        if not glued_next:
+            b = idx(e0)
+            if v[b]:                                        # 끝났는데 말이 이어짐 → 말이 끝난 곳까지
+                j = b
+                while j < N - 1 and v[j + 1] and (j - b) < 80:
+                    j += 1
+                if (j - b) < 80:
+                    e = j * H + 0.2
+            else:                                           # 끝이 조용한 곳 → 마지막 말소리 바로 뒤로 (조금 남겨 읽을 시간)
+                j = next((k for k in range(b, max(-1, b - 80), -1) if v[k]), None)
+                if j is not None and j * H > s + 0.3:
+                    e = j * H + 0.25
+        s = max(s, prev_end + 0.03 if i > 0 else 0.0)
+        e = min(e, next_st - 0.03) if i + 1 < len(lines) else e
+        if e - s < 0.7:                                     # 너무 짧아지면 원래대로
+            s, e = s0, e0
+        if abs(s - s0) > 0.12 or abs(e - e0) > 0.12:
+            l["start"], l["end"] = round(s, 3), round(e, 3)
+            moved += 1
+    if job is not None:
+        _log(job, f"말소리에 맞춰 시작·끝 다듬음 ({moved}/{len(lines)}줄)")
+    return lines
+
+
 def resegment(lines):
     """방송본부 자막처럼: 순수한 신음만 있는 줄은 빼고, 한 줄은 짧게(MAXL자), 한 자막은 두 줄까지 — 넘치면 시간을 글자 수만큼 나눠 여러 자막으로.
     두 사람 대사(- 가 / - 나)는 그대로"""
@@ -1143,6 +1259,8 @@ def make_subtitles(src, out_json, job=None, profile=None, retranslate=False, fre
             for l in lines:
                 l["ko"] = clean_ko(profiles.apply_replace(l.get("ko") or "", prof))
             lines = resegment(split_speakers(lines))
+            if os.path.exists(wav):
+                lines = snap_times(lines, wav, job)
             old.update(lines=lines, post=POST_VER)
             old.pop("lines_orig", None)
             json.dump(old, open(out_json, "w", encoding="utf-8"), ensure_ascii=False)
@@ -1214,6 +1332,8 @@ def make_subtitles(src, out_json, job=None, profile=None, retranslate=False, fre
         times["번역"] = round(time.time() - t_tr)
         tr_lines = [{k: v for k, v in l.items() if k not in ("src_t",)} for l in lines]
         lines = resegment(split_speakers([dict(l) for l in lines]))
+        if os.path.exists(wav):
+            lines = snap_times(lines, wav, job)
         json.dump({"lines": lines, "asr_lines": raw, "tr_lines": tr_lines, "translated": True, "asr": aid, "tr": tr_id(),
                    "post": POST_VER, "fix": FIX_VER, "times": times,
                    "profile": prof.get("id"), "profile_name": prof.get("name"), "pver": profiles.version(prof)},

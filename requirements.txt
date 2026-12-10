@@ -11,3 +11,4 @@ onnx2torch
 pillow
 pystray
 truststore
+pykakasi

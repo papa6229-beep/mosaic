@@ -2574,6 +2574,56 @@ def review_subs(jid):
 _tm_lock = threading.Lock()
 
 
+@app.post("/review/<jid>/subs/final")
+def review_subs_final(jid):
+    """자막팀이 다 고친 완성 자막(SRT, 프리미어에서 고친 것도)을 올리면 → 이 영상의 자동 자막과 시간으로 짝지어
+    '일본어 → 완성 한국어'를 번역 기억에 쌓음 (다음 번역부터 비슷한 줄은 이 표현으로). 완성 자막 시간이 컷 편집 뒤 시간이어도 맞춰 봄"""
+    d = _jdir(jid)
+    if not d:
+        return jsonify(error="없는 작업"), 404
+    f = request.files.get("srt")
+    if not f:
+        return jsonify(error="완성 자막(SRT) 파일을 골라 주세요"), 400
+    import subs, tm, cutedit
+    tmp = os.path.join(d, "final_upload.srt")
+    f.save(tmp)
+    fin = subs._read_srt(tmp)
+    if not fin:
+        return jsonify(error="자막 줄을 하나도 못 읽었어요 (SRT 파일인지 확인)"), 400
+    sj = json.load(open(os.path.join(d, "subs.json"), encoding="utf-8")) if os.path.exists(os.path.join(d, "subs.json")) else {}
+    auto = sj.get("lines_orig") or sj.get("lines") or []                  # 사람이 손대기 전 자동 자막
+    auto = [l for l in auto if (l.get("src") or "").strip()]
+    if not auto:
+        return jsonify(error="이 작업에는 자동으로 만든 자막이 없어요"), 400
+    cands = [auto]
+    try:                                               # 완성 자막이 컷 편집 뒤 시간일 수도 있으니 그 시간으로 옮긴 것도 같이 맞춰 봄
+        r = json.load(open(os.path.join(d, "review.json"), encoding="utf-8"))
+        cut = (json.load(open(os.path.join(d, "edits.json"), encoding="utf-8")).get("cut") or {})
+        if cutedit.has_cut(cut, r["n"]):
+            fs = media._fps_str(r["fps"]); D = out_step(r["fps"])
+            mp = cutedit.time_map(cut, r["n"], fs, D, _out_fr(fs, D))
+            cands.append([dict(l, start=sp[0], end=sp[1]) for l in auto for sp in [mp.span(l["start"], l["end"])] if sp])
+    except Exception:
+        traceback.print_exc()
+
+    def pair(al):
+        out = []
+        for x in fin:
+            ov = [a for a in al if min(a["end"], x["end"]) - max(a["start"], x["start"]) > 0.3 * min(a["end"] - a["start"], x["end"] - x["start"], 5)]
+            if ov:
+                out.append({"ja": " ".join(a["src"].strip() for a in ov), "ko": x["src"].replace(" - ", "\n- ").strip(),
+                            "ko0": " ".join((a.get("ko") or "").strip() for a in ov)})
+        return out
+    best = max((pair(c) for c in cands), key=len)
+    if not best:
+        return jsonify(error="자동 자막과 시간이 맞는 줄이 없어요 (같은 영상의 자막인지 확인)"), 400
+    name = os.path.splitext(os.path.basename(f.filename or "final"))[0]
+    with _tm_lock:
+        tm.add_pairs("final_" + os.path.basename(jid) + "_" + name, best)
+    same = sum(1 for p_ in best if p_["ko"].replace("\n", " ").replace("- ", "").strip() == p_["ko0"].strip())
+    return jsonify(ok=True, n=len(best), total=len(fin), same=same)
+
+
 @app.post("/review/<jid>/subs")
 def review_subs_save(jid):
     d = _jdir(jid)
