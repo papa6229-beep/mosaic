@@ -69,8 +69,33 @@ def ins_list(cut, n):
     return out
 
 
+def fades(cut):
+    """화면 페이드 (검정·흰색) → [(시작초, 끝초, 'in'/'out', 'black'/'white')] 결과 영상 시각 기준"""
+    out = []
+    for f in (cut or {}).get("fades", []) or []:
+        try:
+            a, b = float(f["s0"]), float(f["s1"])
+        except Exception:
+            continue
+        if b > a >= 0:
+            out.append((a, b, "in" if f.get("t") == "in" else "out", "white" if f.get("c") == "white" else "black"))
+    return out
+
+
+def ins_fade(cut, k):
+    """끼워 넣은 영상 k의 앞·뒤 페이드 → (색, 앞 초, 뒤 초) 또는 None"""
+    try:
+        f = ((cut or {}).get("ins") or [])[k].get("fade") or {}
+    except Exception:
+        return None
+    i, o = max(0.0, float(f.get("i") or 0)), max(0.0, float(f.get("o") or 0))
+    if not (f.get("c") in ("black", "white") and (i > 0 or o > 0)):
+        return None
+    return f["c"], i, o
+
+
 def has_cut(cut, n):
-    return bool(norm(cut, n) or ins_list(cut, n))
+    return bool(norm(cut, n) or ins_list(cut, n) or fades(cut))
 
 
 def plan(cut, n, D, ofr):
@@ -132,11 +157,11 @@ def plan(cut, n, D, ofr):
     for seg in seq:
         for it in ins:
             if it["o"] == seg[1] and id(it) not in used:
-                out += [("i", it["path"], nf_, nf_ / fr, sf_) for sf_, nf_ in it["parts"]]; used.add(id(it))
+                out += [("i", it["path"], nf_, nf_ / fr, sf_, it["k"], j_, len(it["parts"])) for j_, (sf_, nf_) in enumerate(it["parts"])]; used.add(id(it))
         out.append(seg)
     for it in ins:                                      # 남은 것 (맨 뒤, 또는 빼는 구간 뒤 끝)
         if id(it) not in used:
-            out += [("i", it["path"], nf_, nf_ / fr, sf_) for sf_, nf_ in it["parts"]]; used.add(id(it))
+            out += [("i", it["path"], nf_, nf_ / fr, sf_, it["k"], j_, len(it["parts"])) for j_, (sf_, nf_) in enumerate(it["parts"])]; used.add(id(it))
     return out
 
 
@@ -196,8 +221,16 @@ def apply(src_out, cut, n, D, ofr, enc, fmt, W, H, info, job, run_prog, hw=False
             i, nf, du = idx[s[1]], s[2], float(s[3])
             sf = s[4] if len(s) > 4 else 0                  # 끼워 넣는 영상 안에서 시작 장 (그 안에서 뺀 곳이 있으면 남긴 조각마다)
             ss = float(sf / fr)
+            fd = ins_fade(cut, s[5]) if len(s) > 5 else None   # 끼워 넣은 영상: 처음 조각은 서서히 나타나기, 마지막 조각은 서서히 사라지기
+            fx = ""
+            if fd:
+                col, fi, fo = fd
+                if s[6] == 0 and fi > 0:
+                    fx += f",fade=t=in:st=0:d={min(fi, du):.4f}:color={col}"
+                if s[6] == s[7] - 1 and fo > 0:
+                    fx += f",fade=t=out:st={max(0.0, du - fo):.4f}:d={min(fo, du):.4f}:color={col}"
             fc.append(f"[{i}:v]scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1,"
-                      f"fps={ofr},trim=start_frame={sf}:end_frame={sf + nf},setpts=PTS-STARTPTS,format={fmt}[v{k}]")
+                      f"fps={ofr},trim=start_frame={sf}:end_frame={sf + nf},setpts=PTS-STARTPTS{fx},format={fmt}[v{k}]")
             for j, A in enumerate(auds):
                 if ins_a[s[1]]:                         # 끼워 넣는 영상의 소리 (없으면 무음)
                     fc.append(f"[{i}:a:0]aresample={A['sr']},aformat=channel_layouts={A['layout']},apad,"
@@ -205,7 +238,11 @@ def apply(src_out, cut, n, D, ofr, enc, fmt, W, H, info, job, run_prog, hw=False
                 else:
                     fc.append(f"anullsrc=r={A['sr']}:cl={A['layout']},atrim=end={du:.6f}[a{k}_{j}]")
         cat += f"[v{k}]" + "".join(f"[a{k}_{j}]" for j in range(len(auds)))
-    fc.append(f"{cat}concat=n={len(seq)}:v=1:a={len(auds)}[v]" + "".join(f"[ao{j}]" for j in range(len(auds))))
+    fds = fades(cut)
+    fc.append(f"{cat}concat=n={len(seq)}:v=1:a={len(auds)}[{'vc' if fds else 'v'}]" + "".join(f"[ao{j}]" for j in range(len(auds))))
+    if fds:                                             # 화면 페이드: 그 구간에서만 서서히 검정·흰색으로 (구간 밖은 그대로)
+        fc.append("[vc]" + ",".join(f"fade=t={t}:st={a:.4f}:d={b - a:.4f}:color={c}:enable='between(t,{a:.4f},{b:.4f})'" for a, b, t, c in fds)
+                  + f",format={fmt}[v]")
     amap, acod = [], []
     for j, A in enumerate(auds):
         amap += ["-map", f"[ao{j}]"]
