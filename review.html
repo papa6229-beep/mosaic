@@ -107,8 +107,9 @@
   <h1>블러 검수·수정</h1>
   <span class="name" id="name"></span>
   <span id="menus"><span class="mw"><button class="mn" data-m="file">파일 ▾</button></span><span class="mw"><button class="mn" data-m="edit">편집 ▾</button></span><span class="mw"><button class="mn" data-m="view">보기 ▾</button></span><span class="mw"><button class="mn" data-m="blur">블러 ▾</button></span><span class="mw"><button class="mn" data-m="set">설정 ▾</button></span></span>
+  <button id="bOutline" class="on" title="모든 블러의 테두리를 보여요 (O)">테두리 보기</button><button id="bPreview" class="on" title="고친 결과를 화면에 흐림으로 미리 보여요 (P)">흐림 미리보기</button><button id="bTear" title="영상 화면만 따로 창으로 띄워요 — 듀얼 모니터로 옮겨 크게 보거나 F로 전체 화면. 다시 누르거나 그 창을 닫으면 작업창으로 돌아와요">🗗 영상 따로 띄우기</button>
   <button id="bUndo" title="되돌리기 (Ctrl+Z)">↶</button><button id="bRedo" title="다시 실행 (Ctrl+Shift+Z)">↷</button>
-  <span id="hidBtns" style="display:none"><button id="bDraw">새 블러</button><button id="bOutline" class="on">테두리</button><button id="bPreview" class="on">미리보기</button><button id="bTear">🗗 영상 따로 띄우기</button><button id="bResetAll" title="검수에서 고친 블러·표시를 모두 지우고 처음 만든 상태로">처음 상태로</button><button id="bWf" title="이 작업(블러·자막·컷 편집)을 작업 파일로 저장해요. 공유 폴더(NAS)를 정해 뒀으면 거기에, 아니면 내려받기로. 영상은 안 들어가요">작업 파일 저장</button></span>
+  <span id="hidBtns" style="display:none"><button id="bDraw">새 블러</button><button id="bResetAll" title="검수에서 고친 블러·표시를 모두 지우고 처음 만든 상태로">처음 상태로</button><button id="bWf" title="이 작업(블러·자막·컷 편집)을 작업 파일로 저장해요. 공유 폴더(NAS)를 정해 뒀으면 거기에, 아니면 내려받기로. 영상은 안 들어가요">작업 파일 저장</button></span>
   <a id="toSubs" href="#" target="_blank" style="color:var(--acc);text-decoration:none;border:1px solid var(--acc);border-radius:8px;padding:6px 11px">자막 편집 →</a>
   <button id="bRender" class="main">수정본 만들기</button>
   <span id="msg"></span>
@@ -1985,7 +1986,7 @@ function detach(sx, sy) {
     if (window.getScreenDetails) getScreenDetails().then(() => { try { pw.moveTo(L, T); } catch (e) {} }).catch(() => {});
   } catch (e) {}
 }
-function tearBtn() { const on = !!(PW && !PW.closed); $("bTear").textContent = on ? "⧉ 영상 작업창으로 다시 붙이기" : "🗗 영상 따로 띄우기"; $("bTear").classList.toggle("on", on); }
+function tearBtn() { const on = !!(PW && !PW.closed); $("bTear").textContent = on ? "⧉ 영상 다시 붙이기" : "🗗 영상 따로 띄우기"; $("bTear").classList.toggle("on", on); }
 function reloadHere(playing) {       // 영상 화면을 다른 창으로 옮기면 브라우저가 영상을 처음부터 다시 불러옴 → 보던 프레임·재생 상태로 되돌림
   const f = cur;
   V.addEventListener("loadeddata", () => { setFrame(f); if (playing) V.play().catch(() => {}); fit(); }, { once: true });
