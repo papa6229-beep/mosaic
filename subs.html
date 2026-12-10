@@ -102,7 +102,7 @@
   <select id="pSel" title="자막 컨셉 (번역 말투·단어 기준)" style="background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:inherit"></select>
   <button id="bRetr" title="받아쓰기는 그대로 두고, 고른 컨셉으로 번역만 다시 해요 (지금 고친 자막은 새 번역으로 바뀌어요)">이 컨셉으로 번역 다시</button>
   <button id="bStyle" title="자막 글꼴·크기·위치·색·테두리·상자 (영상에 입힐 때 그대로 들어가요)">자막 모양</button>
-  <button id="bWf" title="이 작업(자막·블러·컷 편집)을 작업 파일로 저장해요. 공유 폴더(NAS)를 정해 뒀으면 거기에, 아니면 내려받기로. 영상은 안 들어가요">작업 파일 저장</button>
+  <button id="bWf" title="이 작업(자막·블러·컷 편집·의견)을 작업 파일로 저장해요. 작업 이름·내 이름을 넣으면 방송본부 규칙대로 파일 이름이 붙고, NAS 폴더를 골라 저장해요. 영상은 안 들어가요">작업 파일 저장…</button>
   <button class="main" id="bBurn" title="이 자막을 영상에 입혀서 저장해요. 블러 작업이면 검수한 블러도 같이 한 번에 저장해요">영상에 자막 입혀 저장</button>
   <a class="btn" id="dlBurn" href="#" style="display:none">입힌 영상 받기</a>
   <a class="btn main" id="dlKo" href="#">한국어 자막 파일 받기 (.srt)</a>
@@ -163,7 +163,7 @@
     <canvas id="tlc" title="위: 시간 눈금 · 아래: 소리 크기 + 자막. 빨간 곳 = 소리는 있는데 자막이 없는 곳. 누른 채 좌우로 끌면 영상 위치가 따라감 (누르기만 하면 안 옮겨짐) · 마우스 휠 = 앞뒤 보기 (영상 위치는 그대로) · + - 키로 자세히/넓게 · 초록 깃발 = 마커"></canvas>
 
     <div class="box" id="mkBox">
-      <h2 style="display:flex;align-items:center;gap:8px">마커 · 의견 <span class="muted" style="font-weight:400">같이 작업하는 사람끼리 보여요 (작업 파일에 같이 저장)</span><span style="flex:1"></span><button class="sm" id="bMk" title="지금 위치에 마커 (3)">＋ 지금 위치에 마커 (3)</button></h2>
+      <h2 style="display:flex;align-items:center;gap:8px">의견 (국장·검수) <span class="muted" style="font-weight:400">블러 검수 화면과 같은 목록 · 작업 파일로 같이 넘어가요</span><span style="flex:1"></span><button class="sm" id="bMk" title="지금 위치(타임코드)에 의견 (3)">＋ 지금 위치에 의견 (3)</button></h2>
       <div id="mkList"></div>
     </div>
 
@@ -227,6 +227,7 @@
   </div>
 </main>
 <script src="/keys.js"></script>
+<script src="/wf.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const JID = location.pathname.split("/").filter(Boolean)[1];
@@ -234,7 +235,7 @@ let PW = null;   // 떼어낸 영상 화면 창
 const V = $("v"), CAP = $("cap"), BADGE = $("vBadge");   // 영상 화면을 다른 창으로 떼어내도 그대로 찾도록 미리 잡아 둠
 let L = [];            // 자막 줄 [{start,end,src,lang,ko}]
 let sel = -1, nowIdx = -1, showKo = true, saveT = null, hist = [];
-let MK = [], mkSel = -1;   // 마커 [{t, memo, by}] — 같이 작업하는 사람끼리 의견 (subs.json 에 같이 저장 → 작업 파일로 주고받음)
+let MK = [], mkSel = -1;   // 의견 [{id, t, tc, memo, by}] — 블러 검수 화면과 같은 목록 (notes.json → 작업 파일로 주고받음). 아래 NOTES 가 채움
 let VIEWA = null, viewIn = false;   // 마우스 휠로 옮긴 '보는 범위' 시작 (null = 진행바 따라감)
 
 $("toBlur").href = `/review/${JID}`;
@@ -346,7 +347,7 @@ $("bRetr").onclick = () => {
 $("bBurn").onclick = () => {
   if (!confirm("지금 자막을 영상에 입혀서 저장할까요?\n(블러 작업이면 검수한 블러도 같이 한 번에 저장해요. 원본 영상은 그대로 남아요)")) return;
   clearTimeout(saveT);
-  fetch(`/review/${JID}/subs`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lines: L, markers: MK }) })
+  fetch(`/review/${JID}/subs`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lines: L }) })
     .then(() => fetch(`/review/${JID}/subs/burn`, { method: "POST" })).then(r => r.json()).then(r => {
       if (r.error) return msg(r.error, "bad");
       $("bBurn").disabled = true; $("dlBurn").style.display = "none";
@@ -379,20 +380,14 @@ function undo() {
 function save() {
   clearTimeout(saveT);
   msg("저장 중…");
-  saveT = setTimeout(() => fetch(`/review/${JID}/subs`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lines: L, markers: MK }) })
-    .then(r => r.json()).then(r => { if (r.error) return msg("저장 실패: " + r.error, "bad"); if (r.by) { let ch = false; MK.forEach(m => { if (!m.by) { m.by = r.by; ch = true; } }); if (ch) renderMk(); } msg("저장됨", "ok"); })
+  saveT = setTimeout(() => fetch(`/review/${JID}/subs`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lines: L }) })
+    .then(r => r.json()).then(r => { if (r.error) return msg("저장 실패: " + r.error, "bad"); msg("저장됨", "ok"); })
     .catch(() => msg("저장 실패 (프로그램이 꺼졌는지 확인)", "bad")), 600);
 }
-$("bWf").onclick = () => {               // 작업 파일 저장 (팀끼리 주고받기): 지금 고친 자막을 먼저 저장하고
-  clearTimeout(saveT); msg("작업 파일 저장 중…");
-  (L.length ? fetch(`/review/${JID}/subs`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lines: L, markers: MK }) }) : Promise.resolve())
-    .then(() => fetch(`/workfile/${JID}/save`, { method: "POST" })).then(r => r.json()).then(r => {
-      if (r.error) throw r.error;
-      if (r.saved) return msg(`작업 파일 저장했어요 (${r.parts.join(" · ")}) → ${r.saved}`, "ok");
-      const a = document.createElement("a"); a.href = r.download; a.download = r.name; document.body.appendChild(a); a.click(); a.remove();
-      msg(`작업 파일을 내려받았어요 (${r.parts.join(" · ")}) — 공유 폴더(NAS)를 첫 화면 설정에서 정하면 바로 거기에 저장돼요`, "ok");
-    }).catch(e => msg("작업 파일 저장 실패: " + e, "bad"));
-};
+$("bWf").onclick = () => WF.saveDialog(JID, () => {   // 작업 파일 저장 (팀끼리 주고받기): 지금 고친 자막을 먼저 저장하고
+  clearTimeout(saveT);
+  return L.length ? fetch(`/review/${JID}/subs`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lines: L }) }) : null;
+}, msg);
 function sortL() { const s = L[sel]; L.sort((a, b) => a.start - b.start); sel = s ? L.indexOf(s) : -1; }
 
 // ---------- 목록 ----------
@@ -652,7 +647,7 @@ function drawTL() {
   }
   // 마커 (초록 깃발)
   MK.forEach((m, i) => {
-    if (m.t < a || m.t > a + span) return;
+    if (m.t == null || m.t < a || m.t > a + span) return;
     const mx = sx(m.t);
     x.fillStyle = i === mkSel ? "#86efac" : "#22c55e";
     x.beginPath(); x.moveTo(mx - 6, 4); x.lineTo(mx + 6, 4); x.lineTo(mx, 13); x.closePath(); x.fill();
@@ -750,7 +745,7 @@ function tlHit(e) {                  // 마우스 위치 → { t: 시각, area: 
   const t = m.a + px / m.w * m.span, sx = s => (s - m.a) / m.span * m.w;
   if (py < m.OV) {
     let mk = null;
-    if (py <= 16) MK.forEach((k, i) => { if (Math.abs(sx(k.t) - px) <= 7 && (mk == null || Math.abs(sx(k.t) - px) < Math.abs(sx(MK[mk].t) - px))) mk = i; });
+    if (py <= 16) MK.forEach((k, i) => { if (k.t != null && Math.abs(sx(k.t) - px) <= 7 && (mk == null || Math.abs(sx(k.t) - px) < Math.abs(sx(MK[mk].t) - px))) mk = i; });
     return { t, area: "ov", px, mk };
   }
   let hit = null;
@@ -828,37 +823,16 @@ window.addEventListener("mouseup", () => {
   drawTL();
 });
 
-// ---------- 마커 (같이 작업하는 사람끼리 의견) ----------
-function renderMk() {
-  MK.sort((p, q) => p.t - q.t);
-  $("mkList").innerHTML = MK.length ? MK.map((m, i) => `<div class="mkr${i === mkSel ? " on" : ""}" data-i="${i}">
-    <button class="sm" data-a="go" title="이 마커 위치로">▶ ${fmt(m.t)}</button>
-    <input data-a="memo" value="${esc(m.memo || "")}" placeholder="의견 적기 (같이 작업하는 사람에게 보여요)">
-    <span class="by">${esc(m.by || "")}</span>
-    <button class="sm danger" data-a="x" title="마커 지우기">✕</button></div>`).join("")
-    : `<div class="muted" style="font-size:14px">마커가 없어요 — <kbd>3</kbd> 키를 누르면 지금 위치에 생겨요.</div>`;
-  drawTL();
-}
-function addMk() {
-  const t = Math.round(V.currentTime * 100) / 100;
-  const m = { t, memo: "" }; MK.push(m); renderMk(); mkSel = MK.indexOf(m); renderMk(); save();
-  msg(`${fmt(t)} 마커 추가 — 아래 마커 칸을 눌러 의견을 적을 수 있어요`, "ok");
-}
-function goMk(i, pause = true) {
-  if (!MK[i]) return;
-  mkSel = i; VIEWA = null; if (pause) V.pause(); V.currentTime = MK[i].t; tick(); renderMk();
-}
+// ---------- 의견 (국장·검수자가 남기는 메모 — 블러 검수 화면과 같은 목록, 작업 파일로 주고받음) ----------
+const NOTES = WF.notes({ jid: JID, el: $("mkList"), msg: (t, k) => msg(t, k),
+  now: () => ({ t: Math.round(V.currentTime * 1000) / 1000 }),
+  go: n => { if (n.t == null) return msg("끼워 넣은 영상 위의 의견이에요 — 블러 검수 화면에서 볼 수 있어요"); VIEWA = null; V.pause(); V.currentTime = n.t; tick(); },
+  changed: list => { MK = list; mkSel = NOTES ? NOTES.sel : -1; drawTL(); } });
+function renderMk() { NOTES.render(); }
+function addMk() { NOTES.add(); }
+function goMk(i, pause = true) { if (!MK[i]) return; NOTES.sel = i; if (MK[i].t != null) { VIEWA = null; if (pause) V.pause(); V.currentTime = MK[i].t; tick(); } NOTES.render(); }
 $("bMk").onclick = addMk;
-$("mkList").addEventListener("click", e => {
-  const r = e.target.closest(".mkr"); if (!r) return; const i = +r.dataset.i, a = e.target.dataset.a;
-  if (a === "go") goMk(i);
-  else if (a === "x") { MK.splice(i, 1); if (mkSel >= MK.length) mkSel = -1; renderMk(); save(); }
-});
-$("mkList").addEventListener("input", e => {
-  if (e.target.dataset.a !== "memo") return;
-  const i = +e.target.closest(".mkr").dataset.i; if (!MK[i]) return;
-  MK[i].memo = e.target.value; save();
-});
+NOTES.load();
 
 // ---------- 찾기 · 바꾸기 (한국어 자막) ----------
 const fQv = () => $("fQ").value;
@@ -1093,7 +1067,7 @@ KEYMAP.init("subs", [
   ["play", "재생 / 멈춤", "Space"], ["play2", "재생 / 멈춤 (글 쓰는 중에도)", "Ctrl+Space"],
   ["fprev", "1프레임 뒤로", "ArrowLeft"], ["fnext", "1프레임 앞으로", "ArrowRight"], ["sprev", "1초 뒤로", "Shift+ArrowLeft"], ["snext", "1초 앞으로", "Shift+ArrowRight"],
   ["lineprev", "이전 줄", "ArrowUp"], ["linenext", "다음 줄", "ArrowDown"], ["edit", "고른 줄 한국어 고치기", "Enter"], ["replay", "고른 줄 다시 듣기", "R"],
-  ["newline", "지금 위치에 새 줄", "1"], ["marker", "지금 위치에 마커", "3"], ["del", "고른 줄 지우기", "Delete"],
+  ["newline", "지금 위치에 새 줄", "1"], ["marker", "지금 위치에 의견 (국장·검수)", "3"], ["del", "고른 줄 지우기", "Delete"],
   ["setstart", "고른 줄 시작을 지금으로", "["], ["setend", "고른 줄 끝을 지금으로", "]"],
   ["gap", "다음 빈 곳 (소리 있는데 자막 없음)", "G"], ["check", "다음 확인 필요 줄", "C"],
   ["zin", "소리·자막 막대 자세히", "="], ["zout", "소리·자막 막대 넓게", "-"],
@@ -1138,7 +1112,7 @@ function pollSubs() {
     $("bMake").textContent = !d.subs || !d.subs.lines ? "이 영상 자막 만들기"
       : !current ? "자막 처음부터 다시 만들기" : !translated ? "한국어 번역 다시 하기 (받아쓰기는 그대로)" : "자막 처음부터 다시 만들기";
     const mst = st;
-    MK = (d.subs && Array.isArray(d.subs.markers)) ? d.subs.markers : []; renderMk();
+    NOTES.load();
     if (d.subs && d.subs.lines) { L = d.subs.lines; hist = []; render(); $("makeBox").style.display = "none"; msg(`자막 ${L.length}줄 불러옴`, "ok"); if ((mst && mst.sub_error) || !translated || !current) showMake(mst); }
     else showMake(mst);
   }).catch(() => setTimeout(go, 3000));

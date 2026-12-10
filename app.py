@@ -2278,42 +2278,165 @@ def set_out_dir(key="out_dir", title="결과 영상을 저장할 폴더 고르�
 
 
 # ---------------- 작업 파일 주고받기 (팀끼리 이어서 작업) ----------------
+def _put_set(s_):
+    os.makedirs(os.path.dirname(APP_SET), exist_ok=True)
+    tmp = APP_SET + ".tmp"
+    json.dump(s_, open(tmp, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    os.replace(tmp, APP_SET)
+
+
+def _me():
+    """이 PC 작업자 이름·역할 (작업 파일 이름과 의견에 들어감). 이름을 안 정했으면 컴퓨터 이름"""
+    import socket
+    m = _app_set().get("me") or {}
+    return {"name": (m.get("name") or "").strip(), "role": m.get("role") or "", "pc": socket.gethostname()}
+
+
+def _me_name():
+    m = _me()
+    return m["name"] or m["pc"]
+
+
+def _wf_recent(p):
+    """작업 파일을 열거나 저장한 곳을 기억 (목록 · 다음 저장 때 처음 보여 줄 폴더)"""
+    s_ = _app_set()
+    p = os.path.abspath(p)
+    s_["wf_recent"] = [p] + [x for x in (s_.get("wf_recent") or []) if os.path.normcase(x) != os.path.normcase(p)][:39]
+    s_["wf_dir"] = os.path.dirname(p)
+    _put_set(s_)
+
+
+def _wf_row(p):
+    import workfile
+    m = workfile.peek(p) or {}
+    return {"file": os.path.basename(p), "path": p, "folder": os.path.dirname(p), "t": os.path.getmtime(p), "name": m.get("name", ""),
+            "title": m.get("title", ""), "parts": [workfile.NAMES.get(k, k) for k in (m.get("parts") or {})], "by": m.get("by", "")}
+
+
 @app.get("/workfiles")
 def workfiles_list():
-    """공유 폴더(NAS)에 있는 작업 파일 목록 (최근 것부터)"""
+    """작업 파일 목록: 공유 폴더(NAS, 안쪽 폴더 3단계까지) + 최근에 열거나 저장한 것 (최근 것부터)"""
     import workfile
     sd = _share_dir()
-    if not sd:
-        return jsonify(dir="", files=[])
-    out = []
-    for f in os.listdir(sd):
-        p = os.path.join(sd, f)
-        if f.lower().endswith(workfile.EXT) and os.path.isfile(p):
-            m = workfile.peek(p) or {}
-            out.append({"file": f, "path": p, "t": os.path.getmtime(p), "name": m.get("name", ""),
-                        "parts": [workfile.NAMES.get(k, k) for k in (m.get("parts") or {})], "by": m.get("by", "")})
+    seen, out = set(), []
+    def add(p):
+        k = os.path.normcase(os.path.abspath(p))
+        if k in seen or not os.path.isfile(p):
+            return
+        seen.add(k)
+        try:
+            out.append(_wf_row(p))
+        except Exception:
+            pass
+    for p in _app_set().get("wf_recent") or []:
+        add(p)
+    if sd:
+        base = sd.rstrip("\\/").count(os.sep)
+        for root, dirs, fs in os.walk(sd):
+            if root.count(os.sep) - base >= 3:
+                dirs[:] = []
+            for f in fs:
+                if f.lower().endswith(workfile.EXT):
+                    add(os.path.join(root, f))
     out.sort(key=lambda x: -x["t"])
-    return jsonify(dir=sd, files=out[:100])
+    return jsonify(dir=sd or "", files=out[:150])
 
 
-@app.post("/workfile/<jid>/save")
-def workfile_save(jid):
-    """작업 파일 저장: 공유 폴더를 정해 뒀으면 거기에 (같은 이름이면 덮어씀), 아니면 내려받기"""
+def _win_file_dialog(save, title, init_dir="", init_name=""):
+    """윈도우 파일 고르기 창 (저장: 다른 이름으로 저장 창 / 열기: 파일 열기 창). 고른 경로, 취소면 ''"""
+    q = lambda v: str(v).replace("'", "''")
+    kind = "SaveFileDialog" if save else "OpenFileDialog"
+    ps = ("[Console]::OutputEncoding=[Text.Encoding]::UTF8;Add-Type -AssemblyName System.Windows.Forms;"
+          f"$d=New-Object System.Windows.Forms.{kind};$d.Title='{q(title)}';$d.Filter='작업 파일 (*.fog)|*.fog';"
+          + (f"$d.InitialDirectory='{q(init_dir)}';" if init_dir else "")
+          + (f"$d.FileName='{q(init_name)}';$d.OverwritePrompt=$true;" if save else "")
+          + "$f=New-Object System.Windows.Forms.Form;$f.TopMost=$true;$f.ShowInTaskbar=$false;$f.Opacity=0;"
+          "$f.StartPosition='CenterScreen';$f.Show();$f.Activate();$f.BringToFront();"
+          "$r=$d.ShowDialog($f);$f.Close();if($r -eq 'OK'){[Console]::Write($d.FileName)}")
+    r = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", ps], capture_output=True, timeout=3600)
+    return r.stdout.decode("utf-8", "ignore").strip()
+
+
+@app.post("/workfile/pick-open")
+def workfile_pick_open():
+    """파일 열기 창으로 작업 파일 고르기 (NAS 어느 폴더든) → 경로"""
+    s_ = _app_set()
+    try:
+        p = _win_file_dialog(False, "작업 파일 열기", s_.get("wf_dir") or _share_dir() or "")
+    except Exception as e:
+        return jsonify(error=f"파일 고르는 창을 못 띄웠어요: {e}"), 500
+    return jsonify(path=p) if p else jsonify(cancel=True)
+
+
+@app.get("/workfile/<jid>/info")
+def workfile_info(jid):
+    """저장 창에 보여 줄 것: 작업 이름, 지금까지 누가 했나, 내 이름·역할, 이대로 저장하면 붙을 파일 이름"""
     import workfile
     d = _jdir(jid)
     if not d:
         return jsonify(error="없는 작업"), 404
+    w = workfile.work(d)
+    s_ = _app_set()
+    return jsonify(title=w.get("title", ""), credits={k: (v or {}).get("name", "") for k, v in (w.get("credits") or {}).items()},
+                   me=_me(), roles=workfile.ROLES, name=workfile.name_for(w),
+                   share_dir=_share_dir() or "", last_dir=s_.get("wf_dir") or "")
+
+
+@app.post("/workfile/<jid>/save")
+def workfile_save(jid):
+    """작업 파일 저장. 받는 것: title(작업 이름) · name·role(내 이름·역할 — 이 PC에 기억) · where:
+    "pick"(다른 이름으로 저장 창 — NAS 어느 폴더든) / "share"(공유 폴더에 바로) / "path"(경로 직접) / "download"(내려받기)
+    파일 이름은 방송본부 규칙대로 자동: 작업이름_포그(이름)_번역(이름)_검수(이름)"""
+    import workfile
+    d = _jdir(jid)
+    if not d:
+        return jsonify(error="없는 작업"), 404
+    b = request.get_json(silent=True) or {}
+    s_ = _app_set()
+    if "name" in b or "role" in b:                         # 내 이름·역할은 이 PC에 기억 (다음부터 그대로)
+        me = s_.get("me") or {}
+        me["name"] = str(b.get("name", me.get("name", "")) or "").strip()[:30]
+        if b.get("role") in workfile.ROLES or b.get("role") == "":
+            me["role"] = b.get("role")
+        s_["me"] = me
+        _put_set(s_)
+    w = workfile.work(d)
+    t = workfile.clean_name(b.get("title")) if "title" in b else ""
+    if t and t != w.get("title"):
+        w["title"], w["title_at"] = t, time.time()
+    me = _me()
+    if me["role"] in workfile.ROLES:                       # 이번 저장을 한 사람을 그 역할에 적음
+        w.setdefault("credits", {})[me["role"]] = {"name": me["name"] or me["pc"], "at": time.time()}
+    workfile.put_work(d, w)
     data, parts = workfile.save(d)
     if not parts:
         return jsonify(error="아직 저장할 작업 내용이 없어요 (블러나 자막을 먼저 만들어 주세요)"), 400
-    name = workfile.file_name(d, parts)
-    sd = _share_dir()
-    if sd and request.args.get("download") != "1":
-        p = os.path.join(sd, name)
+    name = workfile.file_name(d)
+    where = b.get("where") or ("share" if _share_dir() and request.args.get("download") != "1" else "download")
+    p = None
+    if where == "pick":
+        try:
+            p = _win_file_dialog(True, "작업 파일 저장 (NAS 폴더를 골라 주세요)", s_.get("wf_dir") or _share_dir() or "", name)
+        except Exception as e:
+            return jsonify(error=f"저장 창을 못 띄웠어요: {e}"), 500
+        if not p:
+            return jsonify(cancel=True)
+        if not p.lower().endswith(workfile.EXT):
+            p += workfile.EXT
+    elif where == "path":
+        p = str(b.get("path") or "").strip().strip('"')
+        if os.path.isdir(p):
+            p = os.path.join(p, name)
+    elif where == "share" and _share_dir():
+        p = os.path.join(_share_dir(), name)
+    if p:
+        if not os.path.isdir(os.path.dirname(p) or "."):
+            return jsonify(error="없는 폴더예요: " + os.path.dirname(p)), 400
         with open(p + ".part", "wb") as fp:
             fp.write(data)
         os.replace(p + ".part", p)
-        return jsonify(saved=p, name=name, parts=[workfile.NAMES[k] for k in parts])
+        _wf_recent(p)
+        return jsonify(saved=p, name=os.path.basename(p), parts=[workfile.NAMES[k] for k in parts])
     tmp = os.path.join(d, name)
     open(tmp, "wb").write(data)
     return jsonify(download=f"/workfile/{os.path.basename(jid)}/download?name=" + urllib.parse.quote(name), name=name,
@@ -2360,11 +2483,121 @@ def workfile_open():
     except Exception:
         choose = {}
     res = workfile.apply(JOBS, meta, files, src, choose)
+    if path and res[0] != "conflict":
+        try:
+            _wf_recent(path)
+        except Exception:
+            pass
     if res[0] == "conflict":
         return jsonify(conflict=[{"part": k, "label": workfile.NAMES.get(k, k)} for k in res[1]], name=meta.get("name"), by=meta.get("by", ""))
     _, jid, info = res
     return jsonify(jid=jid, new=info["new"], took=[workfile.NAMES.get(k, k) for k in info["took"]],
                    kept=[workfile.NAMES.get(k, k) for k in info["kept"]], name=os.path.basename(src))
+
+
+# ---------- 의견 (국장·검수자·작업자가 시간 위치에 남기는 메모 — 블러 화면·자막 화면 같이 씀, 작업 파일로 주고받음) ----------
+def _tc_str(sec):
+    """납품 파일 타임코드 (00:00:00:00부터, 1초 30칸 논드롭) — 검수 화면 시간 표시와 같은 셈"""
+    N = max(0, int(round(sec * 30000 / 1001)))
+    ff, t = N % 30, N // 30
+    return f"{t // 3600:02d}:{t // 60 % 60:02d}:{t % 60:02d}:{ff:02d}"
+
+
+def _notes_of(d):
+    """의견 목록 (지운 것 빼고) + 납품 파일 타임코드. 옛 자막 화면 마커가 있으면 의견으로 한 번 옮겨 둠"""
+    import workfile
+    ns = workfile.notes(d)
+    sp = os.path.join(d, "subs.json")
+    if os.path.exists(sp):
+        try:
+            sj = json.load(open(sp, encoding="utf-8"))
+            if sj.get("markers"):
+                for m in sj["markers"]:
+                    ns.append({"id": uuid.uuid4().hex[:12], "t": float(m.get("t", 0)), "memo": m.get("memo", ""), "by": m.get("by", ""),
+                               "at": time.time()})
+                workfile.put_notes(d, ns)
+                sj.pop("markers")
+                json.dump(sj, open(sp + ".tmp", "w", encoding="utf-8"), ensure_ascii=False)
+                os.replace(sp + ".tmp", sp)
+        except Exception:
+            traceback.print_exc()
+    mp = None
+    try:
+        import cutedit
+        r = json.load(open(os.path.join(d, "review.json"), encoding="utf-8"))
+        cut = (json.load(open(os.path.join(d, "edits.json"), encoding="utf-8")).get("cut") or {})
+        if cutedit.has_cut(cut, r["n"]):
+            fs = media._fps_str(r["fps"]); D = out_step(r["fps"])
+            mp = cutedit.time_map(cut, r["n"], fs, D, _out_fr(fs, D))
+    except Exception:
+        pass
+    out = []
+    for n in ns:
+        if n.get("del"):
+            continue
+        n = dict(n)
+        if n.get("t") is not None:
+            o = mp(n["t"]) if mp else n["t"]
+            n["tc"] = _tc_str(o) if o is not None else "(잘라 낸 곳)"
+        else:
+            n["tc"] = _tc_str(n.get("o") or 0)
+        out.append(n)
+    out.sort(key=lambda n: (n.get("t") if n.get("t") is not None else 1e12, n.get("o") or 0))
+    return out
+
+
+_notes_lock = threading.Lock()
+
+
+@app.get("/review/<jid>/notes")
+def notes_get(jid):
+    d = _jdir(jid)
+    if not d:
+        return jsonify(error="없는 작업"), 404
+    with _notes_lock:
+        return jsonify(notes=_notes_of(d), me=_me_name())
+
+
+@app.post("/review/<jid>/notes")
+def notes_post(jid):
+    """op: add {t(원본 초) 또는 o(합친 결과 초), memo} / set {id, memo} / del {id}"""
+    import workfile
+    d = _jdir(jid)
+    if not d:
+        return jsonify(error="없는 작업"), 404
+    b = request.get_json(silent=True) or {}
+    op = b.get("op")
+    with _notes_lock:
+        ns = workfile.notes(d)
+        now = time.time()
+        if op == "add":
+            n = {"id": uuid.uuid4().hex[:12], "memo": str(b.get("memo") or "")[:500], "by": _me_name(), "at": now}
+            if b.get("t") is not None:
+                n["t"] = round(float(b["t"]), 3)
+            else:
+                n["t"] = None
+                n["o"] = round(float(b.get("o") or 0), 3)
+            ns.append(n)
+            new_id = n["id"]
+        elif op in ("set", "del"):
+            new_id = b.get("id")
+            hit = [n for n in ns if n.get("id") == new_id]
+            if not hit:
+                return jsonify(error="없는 의견이에요"), 404
+            if op == "set":
+                hit[0]["memo"] = str(b.get("memo") or "")[:500]
+            else:
+                hit[0]["del"] = True
+            hit[0]["at"] = now
+        else:
+            return jsonify(error="op?"), 400
+        workfile.put_notes(d, ns)
+        return jsonify(notes=_notes_of(d), id=new_id, me=_me_name())
+
+
+@app.get("/wf.js")
+def wf_js():
+    return Response(open(os.path.join(BASE, "wf.js"), encoding="utf-8").read(), mimetype="application/javascript")
 
 
 @app.get("/viewer")
@@ -2959,7 +3192,11 @@ def jobs_list():
             try:
                 r = json.load(open(rp, encoding="utf-8"))
                 sp = os.path.join(d, "subs.json")
-                out.append({"jid": jid, "name": os.path.basename(r["src"]), "t": os.path.getmtime(rp),
+                try:                                   # 작업 이름 (한 원본에서 나눈 파트를 구분)
+                    title = json.load(open(os.path.join(d, "work.json"), encoding="utf-8")).get("title") or ""
+                except Exception:
+                    title = ""
+                out.append({"jid": jid, "name": os.path.basename(r["src"]), "title": title, "t": os.path.getmtime(rp),
                             "sec": round(r["n"] / r["fps"], 1), "edited": _has_edits(d),
                             "subs": os.path.exists(sp), "mode": r.get("mode", "blur")})
             except Exception:

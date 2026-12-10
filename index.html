@@ -246,7 +246,7 @@
   <h2>작업 파일 <span class="n">— 팀끼리 주고받기 (영상은 각자 PC, 작업 파일만 공유)</span></h2>
   <div class="list" id="wf">
     <div class="row"><div class="info"><b>작업 파일 열기</b><small id="wfHint">다른 사람이 저장한 작업 파일을 열면 이어서 작업해요. 같은 영상 작업이 이미 있으면 빠진 부분(블러·자막)만 합쳐져요</small></div>
-      <button class="btn" id="wfPick">파일 고르기</button><input type="file" id="wfFile" accept=".fog" class="hide"></div>
+      <button class="btn" id="wfPick">NAS에서 고르기</button><input type="file" id="wfFile" accept=".fog" class="hide"></div>
     <div id="wfList"></div>
   </div>
 
@@ -297,15 +297,18 @@ $("sdClear").onclick = () => post("/settings/share-dir", { path: "" }).then(() =
 function loadWf() {
   fetch("/workfiles").then(r => r.json()).then(d => {
     const el = $("wfList");
-    if (!d.dir) { el.innerHTML = '<div class="empty" style="padding:12px 20px">설정에서 <b>작업 파일 공유 폴더(NAS)</b>를 정하면 여기에 목록이 떠요</div>'; return; }
-    if (!d.files.length) { el.innerHTML = `<div class="empty" style="padding:12px 20px">공유 폴더(${esc(d.dir)})에 아직 작업 파일이 없어요</div>`; return; }
-    el.innerHTML = d.files.map((f, i) => `<div class="row"><div class="info"><b title="${esc(f.file)}">${esc(f.file)}</b>
-      <small>${esc(f.parts.join(" · ") || "-")} · ${new Date(f.t * 1000).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}${f.by ? " · " + esc(f.by) : ""}</small></div>
+    if (!d.files.length) { el.innerHTML = `<div class="empty" style="padding:12px 20px">${d.dir ? `공유 폴더(${esc(d.dir)})와 그 안 폴더에 아직 작업 파일이 없어요` : "설정에서 <b>작업 파일 공유 폴더(NAS)</b>를 정하면 그 안 작업 파일이 여기에 떠요. 'NAS에서 고르기'로 어느 폴더든 열 수도 있어요"}</div>`; return; }
+    el.innerHTML = d.files.map((f, i) => `<div class="row"><div class="info"><b title="${esc(f.path)}">${esc(f.file.replace(/\.fog$/i, ""))}</b>
+      <small>${esc(f.parts.join(" · ") || "-")} · ${new Date(f.t * 1000).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })} · ${esc(f.folder)}</small></div>
       <button class="btn" data-wf="${i}">열기</button></div>`).join("");
     el.querySelectorAll("[data-wf]").forEach(b => b.onclick = () => openWf({ path: d.files[+b.dataset.wf].path }));
   }).catch(() => {});
 }
-$("wfPick").onclick = () => { $("wfFile").value = ""; $("wfFile").click(); };
+$("wfPick").onclick = () => {          // 윈도우 파일 열기 창 (NAS 어느 폴더든 · 연 곳을 기억) — 안 되면 브라우저 파일 고르기
+  $("wfHint").textContent = "파일 고르는 창을 띄웠어요 — 안 보이면 Alt+Tab 으로 찾아 주세요";
+  post("/workfile/pick-open", {}).then(d => { if (d.path) openWf({ path: d.path }); else if (d.cancel) $("wfHint").textContent = "취소했어요"; else throw d.error; })
+    .catch(() => { $("wfFile").value = ""; $("wfFile").click(); });
+};
 $("wfFile").onchange = () => { const f = $("wfFile").files[0]; if (f) openWf({ file: f }); };
 function openWf(w, src, choose) {
   const fd = new FormData();
@@ -492,7 +495,7 @@ const IC = {
 function loadJobs() {
   fetch("/jobs").then(r => r.json()).then(js => {
     if (!js.length) { $("jobs").innerHTML = '<div class="empty">아직 만든 작업이 없어요</div>'; return; }
-    $("jobs").innerHTML = js.map(j => `<div class="row"><div class="info"><b title="${esc(j.name)}">${esc(j.name)}</b>
+    $("jobs").innerHTML = js.map(j => `<div class="row"><div class="info"><b title="${esc(j.name)}">${esc(j.title && j.title !== j.name.replace(/\.[^.]+$/, "") ? j.title : j.name)}</b>
       <small>${fmt(j.sec)} · ${new Date(j.t * 1000).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}${j.edited ? " · <i>검수에서 고친 내용 있음</i>" : ""}</small></div>
       ${j.mode === "subs" ? '<span class="badge">자막만</span>' : j.mode === "edit" ? `<a class="lk" href="/review/${j.jid}" target="_blank">✂ 컷 편집 (아직 안 만듦)</a>` : `<a class="lk" href="/review/${j.jid}" target="_blank">블러 검수</a>`}
       <a class="lk" href="/review/${j.jid}/subtitles" target="_blank">자막</a>
