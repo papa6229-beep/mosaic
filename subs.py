@@ -8,7 +8,7 @@
 - 결과: 작업 폴더의 subs.json  [{"start": 초, "end": 초, "src": 원문, "alt": 2차 원문(다를 때만), "ko": 한국어, "lang": "ja"}]
 """
 import sslfix  # noqa: F401  (인증서 확인을 윈도우 방식으로 — 맨 먼저)
-import os, re, json, time, subprocess, threading, urllib.request, zipfile, shutil, traceback
+import os, re, json, time, subprocess, threading, urllib.request, urllib.error, zipfile, shutil, traceback
 
 # 모델 받는 새 방식(hf-xet)이 일부 인터넷 환경에서 멈춘 채 안 끝나는 문제 → 일반 방식으로 받음
 os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
@@ -927,6 +927,198 @@ class Translator:
                 pass
 
 
+# ---------------- 클로드 번역 (시험): 지침서(claude_guide.md)대로 순화 의역 ----------------
+CLAUDE = {"claude-sonnet": ("claude-sonnet-5-5", 2.0, 10.0, "Sonnet 5.5"),     # (모델 이름, 입력·출력 백만 토큰당 달러, 화면 이름)
+          "claude-opus": ("claude-opus-5-5", 4.0, 20.0, "Opus 5.5")}
+
+# 지금 번역 모델에 주는 지시문 중 '형식' 부분만 (순화 금지 같은 말은 빼고 — 순화는 지침서가 정함)
+CLAUDE_FORMAT = (
+    "\n\n# 입력과 출력 형식 (프로그램이 읽는 방식이라 꼭 지킬 것)\n"
+    "- 일본어는 자동 받아쓰기 결과라 잘못 들은 말이 섞여 있다. 앞뒤 흐름과 장면으로 맞는 뜻을 고른다.\n"
+    "- 어떤 줄에는 [alt: ...]가 붙어 있다. 두 번째 받아쓰기가 같은 순간에 들은 말이다. 흐름에 맞는 쪽을 골라(둘을 합쳐 고쳐도 됨) "
+    "한 번만 번역한다. 다른 쪽을 덧붙여 쓰지 않는다.\n"
+    "- 어떤 줄에는 ‖가 있다. 말하는 사람이 바뀌는 곳이다(남자→여자 등). 한국어 줄의 같은 자리에 ' || '를 넣고, 조각 수와 순서를 똑같이 맞춘다. "
+    "다른 곳에는 ||를 넣지 않는다.\n"
+    "- 말투: 일본어 존댓말(です·ます·ください 등)은 한국어 존댓말, 반말은 반말. 같은 두 사람 사이에서는 앞 줄과 일관되게.\n"
+    "- 일본어 소리를 한글로 옮겨 적지 않는다(奥に → '오쿠니' 아님). 사람 이름만 소리대로.\n"
+    "- 신음·숨소리만 있는 줄은 빈 줄로 둔다. 줄 안의 쪽·쯉 같은 소리, 웃음소리는 빼고 말만 번역한다.\n"
+    "- 'Earlier lines'는 앞에서 이미 번역한 줄이다. 흐름 참고용이고 다시 번역하지 않는다.\n"
+    "- TEAM DICTIONARY / TEAM STYLE NOTES / EXAMPLES가 주어지면 이 팀의 규칙이니 따른다. 단, 금지어 규칙이 언제나 먼저다.\n"
+    "- 뜻을 알 수 없어서 짐작으로 쓴 줄은 끝에 ⟦?⟧를 붙인다(자막팀이 확인함).\n"
+    "- 6번(미성년자) 때문에 번역하면 안 되는 줄은 번역 대신 ⟦미성년⟧ 만 쓴다.\n"
+    "- 한국어만 쓴다(한자·가나·[alt] 금지). 입력 줄마다 같은 번호로 한 줄씩, 번호. 번역 — 이것 말고는 아무것도 쓰지 않는다.\n")
+
+
+class ClaudeRefused(Exception):
+    pass
+
+
+class ClaudeTranslator:
+    """클로드에게 번역을 맡김 (지침서 + 영상 전체 대사를 같이 보냄). 안 되면 이 PC 번역 모델로 대신 (그 줄은 '확인 필요')"""
+
+    def __init__(self, job=None):
+        import models
+        cfg = models.load()
+        self.job = job
+        self.key = (cfg.get("claude_key") or "").strip()
+        self.model, self.pin, self.pout, name = CLAUDE[models.engine()]
+        self.where = "클로드 " + name
+        self.flags = {}            # 입력 줄 → 'unsure' / 'minor' / 'refused' / 'fb'
+        self.local = None
+        self.dead = "" if self.key else "클로드 키가 없어요 (자막 스타일 화면에서 넣어 주세요)"
+        self.use = {"in": 0, "out": 0, "cw": 0, "cr": 0}
+        self.calls, self.secs = 0, 0.0
+        try:
+            guide = open(os.path.join(ROOT, "claude_guide.md"), encoding="utf-8").read()
+        except Exception:
+            guide = ""
+        ban = models.ban_words()
+        self.base = guide + CLAUDE_FORMAT + "\n# 절대 금지어 (설정 목록 — 원문에 있어도 절대 쓰지 않음)\n" + ", ".join(ban) + "\n"
+        self.script = ""
+
+    def set_script(self, lines):
+        """영상 전체 대사 — 먼저 다 읽고 인물·관계·분위기를 파악하게 (한 번 보내면 다음 묶음부터는 싸게 다시 씀)"""
+        t = "\n".join(f"{i + 1}. {re.sub(r'\s+', ' ', l.get('src') or '')}" for i, l in enumerate(lines) if (l.get("src") or "").strip())
+        self.script = "\n\n# 영상 전체 대사 (자동 받아쓰기 · 먼저 끝까지 읽고 흐름을 파악할 것 · 번역은 아래 'Translate'로 주는 줄만)\n" + t
+
+    def _call(self, extra, user, max_tokens):
+        system = [{"type": "text", "text": self.base + self.script, "cache_control": {"type": "ephemeral"}}]
+        if extra.strip():
+            system.append({"type": "text", "text": extra})
+        body = json.dumps({"model": self.model, "max_tokens": max_tokens, "system": system,
+                           "messages": [{"role": "user", "content": user}]}).encode("utf-8")
+        last = None
+        for k in range(4):                      # 잠깐 붐비거나 끊기면 조금 쉬었다가 다시
+            req = urllib.request.Request("https://api.anthropic.com/v1/messages", data=body, headers={
+                "x-api-key": self.key, "anthropic-version": "2023-06-01", "content-type": "application/json"})
+            t0 = time.time()
+            try:
+                with urllib.request.urlopen(req, timeout=300) as r:
+                    d = json.load(r)
+            except urllib.error.HTTPError as e:
+                msg = ""
+                try:
+                    msg = (json.load(e).get("error") or {}).get("message", "")
+                except Exception:
+                    pass
+                if e.code in (401, 403):
+                    self.dead = "클로드 키가 맞지 않아요 (자막 스타일 화면에서 다시 넣어 주세요)"
+                    raise RuntimeError(self.dead)
+                if e.code == 400 and "credit" in msg.lower():
+                    self.dead = "클로드 계정에 충전된 금액이 없어요"
+                    raise RuntimeError(self.dead)
+                last = RuntimeError(f"클로드 응답 오류 {e.code}: {msg[:150]}")
+                if e.code not in (429, 500, 502, 503, 529):
+                    raise last
+                time.sleep(5 * (k + 1))
+                continue
+            except Exception as e:
+                last = RuntimeError(f"클로드 연결 실패: {e}")
+                time.sleep(5 * (k + 1))
+                continue
+            self.calls += 1
+            self.secs += time.time() - t0
+            u = d.get("usage") or {}
+            self.use["in"] += int(u.get("input_tokens") or 0)
+            self.use["out"] += int(u.get("output_tokens") or 0)
+            self.use["cw"] += int(u.get("cache_creation_input_tokens") or 0)
+            self.use["cr"] += int(u.get("cache_read_input_tokens") or 0)
+            if d.get("stop_reason") == "refusal":
+                raise ClaudeRefused()
+            return "".join(b.get("text", "") for b in d.get("content") or [] if b.get("type") == "text")
+        raise last
+
+    def cost(self):
+        """지금까지 쓴 돈 (달러) — 다시 쓴 지침서·대본은 10%, 처음 저장할 때 125%"""
+        u = self.use
+        return (u["in"] * self.pin + u["cw"] * self.pin * 1.25 + u["cr"] * self.pin * 0.1 + u["out"] * self.pout) / 1e6
+
+    def speed(self):
+        return (self.use["out"] / max(0.1, self.secs), self.calls, 0)
+
+    def chat(self, messages, max_tokens):
+        """(예전 방식 호환) 다른 단계가 부를 때"""
+        sysm = "\n".join(m["content"] for m in messages if m["role"] == "system")
+        user = "\n".join(m["content"] for m in messages if m["role"] == "user")
+        return self._call(sysm, user, max_tokens)
+
+    @staticmethod
+    def _parse(out, n):
+        got, fl = {}, {}
+        for line in out.splitlines():
+            m = re.match(r"\s*(\d+)\s*[.)．:：]\s*(.*)", line)
+            if not m or not 1 <= int(m.group(1)) <= n:
+                continue
+            i, t = int(m.group(1)) - 1, m.group(2)
+            if "⟦미성년⟧" in t:
+                fl[i], got[i] = "minor", ""
+                continue
+            if "⟦?⟧" in t:
+                fl[i] = "unsure"
+                t = t.replace("⟦?⟧", "")
+            t = re.sub(r"\[alt:[^\]]*\]?", "", t)
+            t = re.sub(r"[぀-ヿ㐀-鿿]+", "", t)
+            got[i] = clean_ko(t)
+        return got, fl
+
+    def _user(self, batch, ctx, src):
+        u = ""
+        if ctx:
+            u += "Earlier lines (context only, do not translate):\n" + "\n".join(f"- {a} → {b}" for a, b in ctx) + "\n\n"
+        if src == "en":
+            u += "(이 영상의 원문은 영어다. 일본어 말투 규칙 대신 관계와 상황에 맞게 존댓말·반말을 고른다.)\n\n"
+        return u + "Translate:\n" + "\n".join(f"{i + 1}. {t}" for i, t in enumerate(batch))
+
+    def _fallback(self, batch, ctx, src, extra, why):
+        if self.local is None:
+            _log(self.job, f"클로드 번역이 안 돼서 이 PC 번역 모델로 대신 번역해요 — {why}")
+            print("클로드 번역 대신 이 PC 모델:", why)
+            self.local = Translator(self.job)
+        res = self.local.translate(batch, ctx, src, extra)
+        for t in batch:
+            self.flags[t] = "fb"
+        return res
+
+    def translate(self, batch, ctx, src="ja", extra=""):
+        if self.dead:
+            return self._fallback(batch, ctx, src, extra, self.dead)
+        try:
+            got, fl = self._parse(self._call(extra, self._user(batch, ctx, src), 150 * len(batch) + 200), len(batch))
+        except ClaudeRefused:
+            got, fl = {}, {}                    # 묶음째 거절 → 한 줄씩 다시 물어서 거절한 줄만 비움
+        except Exception as e:
+            return self._fallback(batch, ctx, src, extra, str(e)[:120])
+        res = []
+        for i, t in enumerate(batch):
+            if i not in got:                    # 번호가 빠진 줄만 한 줄씩 다시
+                try:
+                    g1, f1 = self._parse(self._call(extra, self._user([t], (ctx + list(zip(batch[:i], res)))[-CTX:], src), 300), 1)
+                    got[i] = g1.get(0, "")
+                    if 0 in f1:
+                        fl[i] = f1[0]
+                except ClaudeRefused:
+                    got[i], fl[i] = "", "refused"     # 거절한 줄은 이 PC 모델로 대신하지 않음 (순화 없이 번역되면 안 되니까)
+                except Exception as e:
+                    got[i] = self._fallback([t], (ctx + list(zip(batch[:i], res)))[-CTX:], src, extra, str(e)[:120])[0]
+            if i in fl:
+                self.flags[t] = fl[i]
+            res.append(got[i])
+        return res
+
+    def close(self):
+        if self.local is not None:
+            self.local.close()
+
+
+def make_translator(job=None):
+    """설정의 번역 방식대로: 이 PC 번역 모델 또는 클로드"""
+    import models
+    return Translator(job) if models.engine() == "local" else ClaudeTranslator(job)
+
+
+LAST_COST = {}   # 마지막 번역의 클로드 사용량 (자막 완성 메시지·subs.json 에 남김)
+
+
 BATCH = 16      # 한 번에 번역하는 줄 수 (한 번 부를 때 많이 묶을수록 빠름)
 CTX = 8         # 같이 보여 주는 앞 대사 수 (자막팀: 어색한 번역 → 앞 흐름을 더 보고 번역)
 
@@ -983,7 +1175,9 @@ def translate_lines(lines, job=None, tr=None, f0=None, prof=None, skip_fix=False
     import profiles
     extra = profiles.prompt_part(prof) if prof else ""
     own = tr is None
-    tr = tr or Translator(job)
+    tr = tr or make_translator(job)
+    if hasattr(tr, "set_script"):
+        tr.set_script(lines)
     try:
         if lines and lines[0].get("lang", "ja") == "ja" and not skip_fix and FIX_SEPARATE:
             fix_japanese(lines, tr, job)              # (꺼 둠) 따로 다듬는 단계 — 번역할 때 같이 바로잡게 바꿈
@@ -1000,10 +1194,13 @@ def translate_lines(lines, job=None, tr=None, f0=None, prof=None, skip_fix=False
             part = lines[k:k + BATCH]
             import tm
 
+            def inp(l):
+                return l["src_t"] + (f" [alt: {l['alt']}]" if l.get("alt") else "")   # 다른 받아쓰기도 같이 줘서 번역하면서 바로잡게
+
             def go(ps, ctx):
                 """한 묶음 번역. 실패(시간 초과 등)하면 반으로 나눠 다시 — 묶음 통째로 빈 자막이 되지 않게"""
                 try:
-                    return tr.translate([l["src_t"] + (f" [alt: {l['alt']}]" if l.get("alt") else "") for l in ps],   # 다른 받아쓰기도 같이 줘서 번역하면서 바로잡게
+                    return tr.translate([inp(l) for l in ps],
                                         ctx, ps[0].get("lang", "ja"), extra + tm.prompt_for([l["src"] for l in ps]))
                 except Exception as e:
                     print("번역 묶음 실패, 나눠서 다시:", len(ps), "줄", e)
@@ -1020,6 +1217,11 @@ def translate_lines(lines, job=None, tr=None, f0=None, prof=None, skip_fix=False
                 raise RuntimeError(f"번역이 계속 실패해요: {fail[-1]}")
             for l, ko in zip(part, kos):
                 l["ko"] = profiles.apply_replace(ko, prof) if prof else ko
+                cc = getattr(tr, "flags", {}).get(inp(l))
+                if cc:
+                    l["cc"] = cc                  # 클로드 번역 표시: 짐작(unsure)·미성년(minor)·거절(refused)·이 PC 모델로 대신(fb)
+                else:
+                    l.pop("cc", None)
                 l.pop("src_t", None)
                 done.append((l["src"], ko))
             n = min(k + BATCH, len(lines))
@@ -1063,6 +1265,10 @@ def translate_lines(lines, job=None, tr=None, f0=None, prof=None, skip_fix=False
             except Exception as e:
                 print("다르게 들은 말 번역 실패 (검수 때 버튼으로 번역):", e)
     finally:
+        LAST_COST.clear()
+        if hasattr(tr, "cost"):
+            LAST_COST.update(model=tr.where, usd=round(tr.cost(), 4), calls=tr.calls, **tr.use)
+            print("클로드 번역 사용량:", LAST_COST)
         if own:
             tr.close()
     return lines
@@ -1335,10 +1541,11 @@ def make_subtitles(src, out_json, job=None, profile=None, retranslate=False, fre
         if os.path.exists(wav):
             lines = snap_times(lines, wav, job)
         json.dump({"lines": lines, "asr_lines": raw, "tr_lines": tr_lines, "translated": True, "asr": aid, "tr": tr_id(),
-                   "post": POST_VER, "fix": FIX_VER, "times": times,
+                   "post": POST_VER, "fix": FIX_VER, "times": times, "claude": dict(LAST_COST) or None,
                    "profile": prof.get("id"), "profile_name": prof.get("name"), "pver": profiles.version(prof)},
                   open(out_json, "w", encoding="utf-8"), ensure_ascii=False)
-        _log(job, f"자막 완성 ({len(lines)}줄) · " + " · ".join(f"{k} {v // 60}분 {v % 60}초" for k, v in times.items()), 100)
+        _log(job, f"자막 완성 ({len(lines)}줄) · " + " · ".join(f"{k} {v // 60}분 {v % 60}초" for k, v in times.items())
+             + (f" · {LAST_COST['model']} 비용 약 ${LAST_COST['usd']:.2f}" if LAST_COST else ""), 100)
         if job is not None:
             job["sub_done"] = True
         return lines

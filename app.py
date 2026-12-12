@@ -2700,7 +2700,7 @@ def review_subs_line_tr(jid):
     try:
         if line_tr["tr"] is None:
             _free_gpu()
-            line_tr["tr"] = subs.Translator(None)
+            line_tr["tr"] = subs.make_translator(None)
         line_tr["last"] = time.time()
         prof = profiles.get(b.get("profile"))
         ctx = [(c[0], c[1]) for c in (b.get("ctx") or [])][-subs.CTX:]
@@ -3018,9 +3018,24 @@ def models_cfg():
     """자막 모델 고르기 (번역·받아쓰기·목소리 걸러내기) + 모은 훈련 자료 수"""
     import models, tm, subs
     if request.method == "POST":
-        models.save(request.get_json(silent=True) or {})
+        b = request.get_json(silent=True) or {}
+        if not (b.get("claude_key") or "").strip() and not b.get("claude_key_clear"):
+            b.pop("claude_key", None)            # 키 칸을 비워 두면 저장된 키는 그대로
+        models.save(b)
+        _close_line_tr()                         # 번역 방식이 바뀌었을 수 있으니 한 줄 번역용은 새로 띄우게
     trs = [dict(m, have=bool(m.get("file") and os.path.exists(os.path.join(subs.TR_DIR, m["file"])))) for m in models.TR_MODELS]
-    return jsonify(cfg=models.load(), tr=trs, asr=models.ASR_MODELS, p2=models.PASS2, enh=models.ENHANCERS, train=tm.stats())
+    cfg = models.load()
+    k = cfg.pop("claude_key", "") or ""
+    cfg["claude_key_set"] = ("····" + k[-4:]) if k else ""      # 키는 화면에 다시 보내지 않음 (끝 4자리만)
+    return jsonify(cfg=cfg, tr=trs, asr=models.ASR_MODELS, p2=models.PASS2, enh=models.ENHANCERS, eng=models.ENGINES,
+                   ban=models.ban_words(), train=tm.stats())
+
+
+@app.get("/ban-words")
+def ban_words():
+    """절대 금지어 (자막 화면에서 줄마다 검사)"""
+    import models
+    return jsonify(words=models.ban_words())
 
 
 # ---------------- 방송본부 자막과 짝지어 배우기 ----------------

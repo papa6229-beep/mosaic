@@ -33,7 +33,16 @@ ENHANCERS = [
     {"id": "mel-band-roformer", "label": "목소리만 걸러내기 — Mel-Band RoFormer (시험)"},
     {"id": "htdemucs", "label": "목소리만 걸러내기 — Demucs (시험)"},
 ]
-DEFAULT = {"tr": "q9", "tr_file": "", "asr": "galgame", "asr_custom": "", "listen2": "anime", "enhancer": "none"}
+ENGINES = [
+    {"id": "local", "label": "이 PC 번역 모델 (위에서 고른 모델 · 지금 방식)"},
+    {"id": "claude-sonnet", "label": "클로드 Sonnet 5.5 — 순화 번역 (시험) · 인터넷·키 필요 · 영상 한 편 약 150~300원"},
+    {"id": "claude-opus", "label": "클로드 Opus 5.5 — 순화 번역 (시험) · 표현력 더 좋음 · 영상 한 편 약 300~600원"},
+]
+# 절대 금지어 기본 목록 (실제 송출된 자막팀 자막 14편에 한 번도 안 나온 말 + 비속어). 설정 화면에서 자막팀이 고칠 수 있음
+BAN_DEFAULT = ["자지", "보지", "보짓물", "페니스", "고추", "성기", "음경", "질", "음순", "고환", "항문", "애널", "후장",
+               "자궁", "유두", "발기", "오르가즘", "정자", "좆", "씹"]
+DEFAULT = {"tr": "q9", "tr_file": "", "asr": "galgame", "asr_custom": "", "listen2": "anime", "enhancer": "none",
+           "engine": "local", "claude_key": "", "ban_words": ""}
 
 
 def load():
@@ -77,7 +86,8 @@ def enhancer():
 
 def tr_key():
     m = tr_model()
-    return m["id"] + (":" + os.path.basename(m.get("path", "")) if m["id"] == "file" else "")
+    e = engine()
+    return m["id"] + (":" + os.path.basename(m.get("path", "")) if m["id"] == "file" else "") + ("" if e == "local" else "|" + e)
 
 
 def pass2():
@@ -88,3 +98,16 @@ def pass2():
 
 def asr_key():
     return asr_model_id() + "|" + enhancer() + ("" if pass2() == "anime" else "|p2=" + pass2())
+
+
+def engine():
+    """번역 방식: local(이 PC 번역 모델) / claude-sonnet / claude-opus"""
+    e = load().get("engine", "local")
+    return e if any(x["id"] == e for x in ENGINES) else "local"
+
+
+def ban_words():
+    """절대 금지어 (설정에 적은 게 있으면 그것, 없으면 기본 목록)"""
+    t = (load().get("ban_words") or "").replace(",", "\n")
+    w = [x.strip() for x in t.splitlines() if x.strip()]
+    return w or list(BAN_DEFAULT)
