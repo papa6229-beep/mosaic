@@ -17,3 +17,9 @@ logs/
 전체속도점검결과.txt
 전체속도점검_오류.txt
 clips/
+
+# 번역 비교기
+trcmp/guide_default.md
+trcmp/results/
+trcmp/tools/llama/
+trcmp/tools/llama-cuda/

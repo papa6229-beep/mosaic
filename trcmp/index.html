@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>번역 비교기</title>
+<style>
+:root{--bg:#0f0f10;--panel:#18181a;--panel2:#212124;--line:#2c2c30;--ink:#ececec;--sub:#a6a6ad;--dim:#77777e;--acc:#f5a524;--bad:#ff5c5c;--warn:#ffb347;--ok:#5fd38d}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Pretendard","Malgun Gothic",system-ui,sans-serif}
+.wrap{max-width:1500px;margin:0 auto;padding:22px 16px 60px}
+h1{font-size:24px;margin:0 0 4px}.lead{color:var(--sub);margin:0 0 18px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-bottom:16px}
+h2{font-size:17px;margin:0 0 10px}h2 small{color:var(--dim);font-weight:400;font-size:13px;margin-left:6px}
+.row{display:flex;gap:10px;align-items:center;margin:8px 0;flex-wrap:wrap}.row label{width:120px;color:var(--sub);flex:none}
+input[type=text],input[type=password],textarea{flex:1;min-width:200px;font:inherit;color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:9px 11px}
+textarea{width:100%;resize:vertical}
+button{font:inherit;color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:8px 14px;cursor:pointer}
+button.go{background:var(--acc);color:#111;border:0;font-weight:700;padding:10px 22px}button:disabled{opacity:.5;cursor:default}
+.help{color:var(--dim);font-size:13px}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media (max-width:900px){.grid2{grid-template-columns:1fr}}
+.models{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:8px}
+.m{display:flex;gap:10px;align-items:flex-start;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer}
+.m b{display:block}.m span{color:var(--dim);font-size:13px}.m .st{color:var(--acc);font-size:13px;display:block}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{border-bottom:1px solid var(--line);padding:7px 8px;vertical-align:top;text-align:left}
+th{position:sticky;top:0;background:var(--panel);z-index:1;font-weight:600}th small{display:block;color:var(--dim);font-weight:400}
+td.n{color:var(--dim);width:36px}td.src{color:var(--sub);width:24%}td.src i{display:block;color:var(--dim);font-style:normal;font-size:12px}
+.ban{color:var(--bad);font-weight:700}.flag{color:var(--warn);font-size:12px;display:block}.err{color:var(--bad)}
+.tablewrap{max-height:75vh;overflow:auto;border:1px solid var(--line);border-radius:10px}
+#lineInfo{color:var(--ok)}
+</style></head><body><div class="wrap">
+<h1>번역 비교기</h1>
+<p class="lead">같은 대본·같은 지침서로 클로드와 이 PC 번역 모델을 나란히 비교해요. 모델은 이 프로그램 폴더 안에만 받아요.</p>
+
+<div class="grid2">
+  <div class="panel">
+    <h2>1. 대본 <small>붙여 넣거나 파일 넣기 (게임 대본·상황극·SRT·포그 자막 스튜디오 subs.json / .fog)</small></h2>
+    <textarea id="txt" rows="12" placeholder="일본어 대본을 여기에 붙여 넣으세요"></textarea>
+    <div class="row"><button id="bRead">붙여 넣은 글 읽기</button><button id="bFile">파일 넣기…</button><input type="file" id="file" accept=".txt,.srt,.json,.fog" hidden>
+      <span id="lineInfo"></span></div>
+    <p class="help">subs.json / .fog를 넣으면 받아쓰기 두 가지(다르게 들은 말)까지 그대로 넣어서, 포그 자막 스튜디오에서 번역할 때와 똑같이 비교해요.</p>
+  </div>
+  <div class="panel">
+    <h2>2. 지침서 <small>고치면 저장 안 해도 다음 비교부터 바로 쓰여요</small></h2>
+    <textarea id="guide" rows="12" spellcheck="false"></textarea>
+    <div class="row"><button id="bGSave">지침서 저장</button><button id="bGReset">처음 지침서로 되돌리기</button><span class="help" id="gInfo"></span></div>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>3. 모델 고르기 <small>고른 순서대로 하나씩 돌아요 · 처음 쓰는 모델은 먼저 받아요</small></h2>
+  <div class="models" id="models"></div>
+  <div class="row"><label>클로드 키</label><input type="password" id="key" placeholder="sk-ant-로 시작하는 키" autocomplete="off"><span class="help" id="keySet"></span></div>
+  <div class="row"><label>직접 고른 GGUF</label><input type="text" id="custom" placeholder="예: D:\모델\다른모델-Q4_K_M.gguf"></div>
+  <div class="row" style="align-items:flex-start"><label>절대 금지어</label><textarea id="ban" rows="2"></textarea></div>
+  <div class="row"><button class="go" id="bGo">비교 시작</button><span id="msg" class="help"></span></div>
+</div>
+
+<div class="panel">
+  <h2>4. 결과 <small>빨간 글자 = 금지어 · 주황 = 모델이 확인 필요로 표시</small></h2>
+  <div class="row"><a id="csv" href="/result.csv"><button>엑셀로 받기 (CSV)</button></a></div>
+  <div class="tablewrap"><table id="tbl"></table></div>
+</div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+let LINES = [], TITLE = "", MODELS = [], BAN = [], RES = {}, ORDER = [];
+const BAN_AMBIG = ["보지", "자지", "고추", "정자", "성기", "질", "씹"];
+const BAN_PART = "이|가|을|를|은|는|도|에|에서|에다|로|으로|랑|이랑|하고|만|까지|야|아|처럼|속|안|좀|같은|같이";
+function banHits(t) {
+  t = (t || "").replace(/\n/g, " ");
+  return BAN.filter(w => {
+    const e = w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (!BAN_AMBIG.includes(w)) return new RegExp(`(?<![가-힣])${e}`).test(t);
+    return new RegExp(`(?<![가-힣])${e}(?:${BAN_PART})?(?![가-힣])(?!\\s*(?:마|말|않|못|맙))`).test(t);
+  });
+}
+const FLAG = { unsure: "모델이 뜻을 몰라 짐작함", minor: "미성년 의심이라 번역 안 함", refused: "모델이 거절함" };
+
+function loadCfg() {
+  return fetch("/cfg").then(r => r.json()).then(d => {
+    MODELS = d.models; BAN = d.ban;
+    $("keySet").textContent = d.key_set ? "저장된 키 " + d.key_set : "키 없음";
+    $("custom").value = d.custom || ""; $("ban").value = d.ban.join(", ");
+    if (!$("guide").value) $("guide").value = d.guide;
+    $("gInfo").textContent = d.guide_custom ? "고쳐 저장한 지침서를 쓰는 중" : "포그 자막 스튜디오 지침서 그대로";
+    const keep = new Set([...document.querySelectorAll("#models input:checked")].map(x => x.value));
+    $("models").innerHTML = MODELS.map(m => `<label class="m"><input type="checkbox" value="${m.id}" ${keep.has(m.id) ? "checked" : ""}>
+      <div><b>${esc(m.label)}</b><span>${esc(m.note)}${m.have === true ? " · 받아 둠" : m.have === false ? " · 처음 쓸 때 받음" : ""}</span><span class="st" id="st_${m.id}"></span></div></label>`).join("");
+  });
+}
+function saveCfg() {
+  return fetch("/cfg", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ key: $("key").value.trim(), custom: $("custom").value.trim(), ban: $("ban").value }) })
+    .then(r => r.json()).then(d => { BAN = d.ban; $("keySet").textContent = d.key_set ? "저장된 키 " + d.key_set : "키 없음"; $("key").value = ""; });
+}
+$("key").onchange = saveCfg; $("custom").onchange = saveCfg; $("ban").onchange = () => saveCfg().then(draw);
+
+function gotLines(d) {
+  if (d.error) { $("lineInfo").textContent = ""; alert(d.error); return; }
+  LINES = d.lines; TITLE = d.title || "";
+  const alts = LINES.filter(l => l.alt).length;
+  $("lineInfo").textContent = `대사 ${LINES.length}줄 읽음` + (alts ? ` (다르게 들은 말 ${alts}줄)` : "") + (TITLE ? ` · ${TITLE}` : "");
+  RES = {}; ORDER = []; draw();
+}
+$("bRead").onclick = () => fetch("/load", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: $("txt").value }) })
+  .then(r => r.json()).then(gotLines);
+$("bFile").onclick = () => $("file").click();
+$("file").onchange = () => { const f = $("file").files[0]; if (!f) return; const fd = new FormData(); fd.append("file", f);
+  fetch("/load", { method: "POST", body: fd }).then(r => r.json()).then(gotLines); $("file").value = ""; };
+
+$("bGSave").onclick = () => fetch("/guide", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: $("guide").value }) })
+  .then(() => { $("gInfo").textContent = "저장했어요 — 다음에 켜도 이 지침서를 써요"; });
+$("bGReset").onclick = () => { if (!confirm("고친 지침서를 지우고 처음 지침서로 되돌릴까요?")) return;
+  fetch("/guide/reset", { method: "POST" }).then(r => r.json()).then(d => { $("guide").value = d.guide; $("gInfo").textContent = "처음 지침서로 되돌렸어요"; }); };
+
+$("bGo").onclick = () => {
+  if (!LINES.length) { alert("먼저 대본을 읽어 주세요 (1번)"); return; }
+  const ids = [...document.querySelectorAll("#models input:checked")].map(x => x.value);
+  if (!ids.length) { alert("비교할 모델을 골라 주세요 (3번)"); return; }
+  saveCfg().then(() => fetch("/run", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ lines: LINES, title: TITLE, models: ids, guide: $("guide").value }) }))
+    .then(r => r.json()).then(d => { if (d.error) alert(d.error); else poll(); });
+};
+let pT = null;
+function poll() {
+  clearTimeout(pT);
+  fetch("/status").then(r => r.json()).then(d => {
+    RES = d.res; ORDER = d.order; $("bGo").disabled = d.running;
+    $("msg").textContent = d.running ? d.msg : (d.msg === "끝" ? "비교 끝 — 결과를 아래에서 보세요" : "");
+    document.querySelectorAll(".st").forEach(e => e.textContent = "");
+    for (const [k, r] of Object.entries(RES)) { const e = $("st_" + k); if (e) e.textContent = r.error ? "실패: " + r.error : r.state + (r.secs ? ` · ${r.secs}초` : ""); }
+    draw();
+    if (d.running) pT = setTimeout(poll, 1500); else loadCfg();
+  });
+}
+function cell(o) {
+  if (!o) return "";
+  const b = banHits(o.ko);
+  let h = esc(o.ko);
+  b.forEach(w => { h = h.split(esc(w)).join(`<span class="ban">${esc(w)}</span>`); });
+  return h + (b.length ? `<span class="flag ban">⛔ 금지어: ${esc(b.join(", "))}</span>` : "") + (o.flag ? `<span class="flag">⚠ ${esc(FLAG[o.flag] || o.flag)}</span>` : "");
+}
+function draw() {
+  const ids = ORDER.filter(i => RES[i]);
+  if (!LINES.length) { $("tbl").innerHTML = ""; return; }
+  let h = "<tr><th>#</th><th>원문</th>" + ids.map(i => { const r = RES[i];
+    const nb = (r.out || []).filter(o => banHits(o.ko).length).length;
+    return `<th>${esc(r.name)}<small>${r.error ? `<span class="err">실패: ${esc(r.error)}</span>` : esc(r.state)}${r.secs ? ` · ${r.secs}초` : ""}${r.usd ? ` · 약 $${r.usd.toFixed(3)}` : ""}${nb ? ` · <span class="ban">금지어 ${nb}줄</span>` : ""}</small></th>`; }).join("") + "</tr>";
+  h += LINES.map((l, n) => `<tr><td class="n">${n + 1}</td><td class="src">${l.who ? `<b>${esc(l.who)}</b> ` : ""}${esc(l.src)}${l.alt ? `<i>다르게 들은 말: ${esc(l.alt)}</i>` : ""}</td>`
+    + ids.map(i => `<td>${cell((RES[i].out || [])[n])}</td>`).join("") + "</tr>").join("");
+  $("tbl").innerHTML = h;
+}
+loadCfg().then(() => fetch("/status").then(r => r.json()).then(d => { if (d.running) poll(); }));
+</script></body></html>

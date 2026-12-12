@@ -830,7 +830,8 @@ def _kill_orphans():
 class Translator:
     """llama-server를 띄워 두고 한 줄씩 번역"""
 
-    def __init__(self, job=None, exe=None, gguf=None):
+    def __init__(self, job=None, exe=None, gguf=None, ctx=8192, gpu_all=None):
+        self.ctx, self.gpu_all = ctx, gpu_all          # 번역 비교기: 대본 전체를 같이 넣느라 더 길게, 큰 모델은 그래픽카드·메모리 나눠 씀
         if exe is None:
             exe, gguf = ensure_translator(job)
         self.url = f"http://127.0.0.1:{LLAMA_PORT}"
@@ -852,9 +853,10 @@ class Translator:
         logp = os.path.join(TR_DIR, "server.log")
         self.log = open(logp, "w", encoding="utf-8", errors="ignore") if os.path.isdir(TR_DIR) else subprocess.DEVNULL
         import models
-        gpu = ["-ngl", "999"] if models.tr_model().get("gpu_all", False) else []   # 큰 모델: llama.cpp가 그래픽카드·메모리에 알아서 나눠 올림 (--fit)
+        ga = self.gpu_all if self.gpu_all is not None else models.tr_model().get("gpu_all", False)
+        gpu = ["-ngl", "999"] if ga else []   # 큰 모델: llama.cpp가 그래픽카드·메모리에 알아서 나눠 올림 (--fit)
         self.p = subprocess.Popen([exe, "-m", gguf, "--port", str(LLAMA_PORT), "--host", "127.0.0.1", *gpu,
-                                   "-c", "8192", "--reasoning-budget", "0"], stdout=self.log, stderr=self.log, creationflags=flags)
+                                   "-c", str(self.ctx), "--reasoning-budget", "0"], stdout=self.log, stderr=self.log, creationflags=flags)
         t0 = time.time()
         while time.time() - t0 < 300:
             if self.p.poll() is not None:
@@ -950,6 +952,20 @@ CLAUDE_FORMAT = (
     "- 한국어만 쓴다(한자·가나·[alt] 금지). 입력 줄마다 같은 번호로 한 줄씩, 번호. 번역 — 이것 말고는 아무것도 쓰지 않는다.\n")
 
 
+GUIDE_CUSTOM = os.path.join(ROOT, "settings", "claude_guide_custom.md")   # 번역 비교기에서 고쳐 저장한 지침서 (있으면 이걸 씀)
+
+
+def load_guide():
+    for p in (GUIDE_CUSTOM, os.path.join(ROOT, "claude_guide.md")):
+        try:
+            t = open(p, encoding="utf-8").read()
+            if t.strip():
+                return t
+        except Exception:
+            pass
+    return ""
+
+
 class ClaudeRefused(Exception):
     pass
 
@@ -957,25 +973,27 @@ class ClaudeRefused(Exception):
 class ClaudeTranslator:
     """클로드에게 번역을 맡김 (지침서 + 영상 전체 대사를 같이 보냄). 안 되면 이 PC 번역 모델로 대신 (그 줄은 '확인 필요')"""
 
-    def __init__(self, job=None):
+    def __init__(self, job=None, eng=None, guide=None, fallback=True):
+        """eng: claude-sonnet / claude-opus (없으면 설정값). guide: 지침서 글 (없으면 저장된 지침서). fallback: 안 되면 이 PC 모델로 대신"""
         import models
         cfg = models.load()
         self.job = job
+        self.fallback = fallback
         self.key = (cfg.get("claude_key") or "").strip()
-        self.model, self.pin, self.pout, name = CLAUDE[models.engine()]
+        self.model, self.pin, self.pout, name = CLAUDE.get(eng or models.engine(), CLAUDE["claude-sonnet"])
         self.where = "클로드 " + name
         self.flags = {}            # 입력 줄 → 'unsure' / 'minor' / 'refused' / 'fb'
         self.local = None
         self.dead = "" if self.key else "클로드 키가 없어요 (자막 스타일 화면에서 넣어 주세요)"
         self.use = {"in": 0, "out": 0, "cw": 0, "cr": 0}
         self.calls, self.secs = 0, 0.0
-        try:
-            guide = open(os.path.join(ROOT, "claude_guide.md"), encoding="utf-8").read()
-        except Exception:
-            guide = ""
+        self._set_base(load_guide() if guide is None else guide)
+        self.script = ""
+
+    def _set_base(self, guide):
+        import models
         ban = models.ban_words()
         self.base = guide + CLAUDE_FORMAT + "\n# 절대 금지어 (설정 목록 — 원문에 있어도 절대 쓰지 않음)\n" + ", ".join(ban) + "\n"
-        self.script = ""
 
     def set_script(self, lines, title=""):
         """영상 전체 대사 — 먼저 다 읽고 인물·관계·분위기를 파악하게 (한 번 보내면 다음 묶음부터는 싸게 다시 씀).
@@ -1084,6 +1102,8 @@ class ClaudeTranslator:
         return u + "Translate:\n" + "\n".join(f"{i + 1}. {t}" for i, t in enumerate(batch))
 
     def _fallback(self, batch, ctx, src, extra, why):
+        if not self.fallback:
+            raise RuntimeError(why)
         if self.local is None:
             _log(self.job, f"클로드 번역이 안 돼서 이 PC 번역 모델로 대신 번역해요 — {why}")
             print("클로드 번역 대신 이 PC 모델:", why)
