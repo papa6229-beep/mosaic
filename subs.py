@@ -313,7 +313,7 @@ def _read_srt(path):
         a = g[0] * 3600 + g[1] * 60 + g[2] + g[3] / 1000
         b = g[4] * 3600 + g[5] * 60 + g[6] + g[7] / 1000
         text = " ".join(l.strip() for l in blk[m.end():].strip().splitlines() if l.strip())
-        if text:
+        if text and not re.search(r"WhisperJAV\s*\d", text):    # 받아쓰기 프로그램이 끝에 붙이는 자기 이름 줄은 뺌
             lines.append({"start": round(a, 3), "end": round(b, 3), "src": text})
     return lines
 
@@ -649,6 +649,7 @@ def clean_ko(t):
         p = re.sub(r"[\s…,~]+$", "", p).strip()
         p = re.sub(r"\s*…\s*", " ", p).strip()                                 # 가운데 말줄임표는 띄어쓰기로
         p = re.sub(r"\s{2,}", " ", p)
+        p = re.sub(r"\s+([!?])", r"\1", p)                                     # '기분 좋아 !' → '기분 좋아!'
         p = " ".join(w for w in p.split(" ") if not _ko_sound(w)).strip(" ,")   # 하하·흐흐·하하야 같은 소리 낱말은 뺌
         p = re.sub(r"\s*,\s*,", ",", p).strip(" ,")
         if re.search(r"[가-힣A-Za-z0-9]", p):
@@ -976,10 +977,17 @@ class ClaudeTranslator:
         self.base = guide + CLAUDE_FORMAT + "\n# 절대 금지어 (설정 목록 — 원문에 있어도 절대 쓰지 않음)\n" + ", ".join(ban) + "\n"
         self.script = ""
 
-    def set_script(self, lines):
-        """영상 전체 대사 — 먼저 다 읽고 인물·관계·분위기를 파악하게 (한 번 보내면 다음 묶음부터는 싸게 다시 씀)"""
+    def set_script(self, lines, title=""):
+        """영상 전체 대사 — 먼저 다 읽고 인물·관계·분위기를 파악하게 (한 번 보내면 다음 묶음부터는 싸게 다시 씀).
+        title: 영상 파일 이름 (배우 이름이 들어 있으면 받아쓰기가 틀린 이름을 바로잡게)"""
+        try:
+            os.makedirs(TR_DIR, exist_ok=True)
+            open(os.path.join(TR_DIR, "claude_last.log"), "w", encoding="utf-8").close()
+        except Exception:
+            pass
+        head = (f"\n\n# 영상 파일 이름: {title}\n(품번·배우 이름이 들어 있을 수 있다. 받아쓰기가 이름을 잘못 들었으면 이걸로 바로잡는다)" if title else "")
         t = "\n".join(f"{i + 1}. {re.sub(r'\s+', ' ', l.get('src') or '')}" for i, l in enumerate(lines) if (l.get("src") or "").strip())
-        self.script = "\n\n# 영상 전체 대사 (자동 받아쓰기 · 먼저 끝까지 읽고 흐름을 파악할 것 · 번역은 아래 'Translate'로 주는 줄만)\n" + t
+        self.script = head + "\n\n# 영상 전체 대사 (자동 받아쓰기 · 먼저 끝까지 읽고 흐름을 파악할 것 · 번역은 아래 'Translate'로 주는 줄만)\n" + t
 
     def _call(self, extra, user, max_tokens):
         system = [{"type": "text", "text": self.base + self.script, "cache_control": {"type": "ephemeral"}}]
@@ -1025,7 +1033,13 @@ class ClaudeTranslator:
             self.use["cr"] += int(u.get("cache_read_input_tokens") or 0)
             if d.get("stop_reason") == "refusal":
                 raise ClaudeRefused()
-            return "".join(b.get("text", "") for b in d.get("content") or [] if b.get("type") == "text")
+            out = "".join(b.get("text", "") for b in d.get("content") or [] if b.get("type") == "text")
+            try:                                   # 클로드가 실제로 돌려준 글 (문제 생기면 원인 보려고 · 작업마다 새로)
+                with open(os.path.join(TR_DIR, "claude_last.log"), "a", encoding="utf-8") as f:
+                    f.write(f"=== {time.strftime('%H:%M:%S')} {d.get('stop_reason')}\n--- 보냄\n{user}\n--- 받음\n{out}\n\n")
+            except Exception:
+                pass
+            return out
         raise last
 
     def cost(self):
@@ -1053,9 +1067,9 @@ class ClaudeTranslator:
             if "⟦미성년⟧" in t:
                 fl[i], got[i] = "minor", ""
                 continue
-            if "⟦?⟧" in t:
+            if "⟦?⟧" in t or "확인 필요" in t:          # 안내 문구가 자막 글자로 나가지 않게
                 fl[i] = "unsure"
-                t = t.replace("⟦?⟧", "")
+                t = re.sub(r"⟦\?⟧|\(?확인 필요[^)]*\)?", "", t)
             t = re.sub(r"\[alt:[^\]]*\]?", "", t)
             t = re.sub(r"[぀-ヿ㐀-鿿]+", "", t)
             got[i] = clean_ko(t)
@@ -1169,7 +1183,7 @@ def fix_japanese(lines, tr, job=None):
     return lines
 
 
-def translate_lines(lines, job=None, tr=None, f0=None, prof=None, skip_fix=False):
+def translate_lines(lines, job=None, tr=None, f0=None, prof=None, skip_fix=False, title=""):
     """f0: 목소리 높이 기록 (voice.pitch_track). 있으면 줄 안에서 남/여가 바뀌는 곳을 ‖ 로 표시해서 번역기에 넘김"""
     import voice
     import profiles
@@ -1177,7 +1191,7 @@ def translate_lines(lines, job=None, tr=None, f0=None, prof=None, skip_fix=False
     own = tr is None
     tr = tr or make_translator(job)
     if hasattr(tr, "set_script"):
-        tr.set_script(lines)
+        tr.set_script(lines, title)
     try:
         if lines and lines[0].get("lang", "ja") == "ja" and not skip_fix and FIX_SEPARATE:
             fix_japanese(lines, tr, job)              # (꺼 둠) 따로 다듬는 단계 — 번역할 때 같이 바로잡게 바꿈
@@ -1275,7 +1289,7 @@ def translate_lines(lines, job=None, tr=None, f0=None, prof=None, skip_fix=False
 
 
 TR_VER = "12"    # 12: 다르게 들은 말도 미리 번역(alt_ko)
-POST_VER = "2"   # 번역 뒤 정리(기호 지우기·나누기 등)만 바뀌면 올림 → 번역 모델을 다시 돌리지 않고 몇 초 만에 다시 정리
+POST_VER = "3"   # 번역 뒤 정리(기호 지우기·나누기 등)만 바뀌면 올림 → 번역 모델을 다시 돌리지 않고 몇 초 만에 다시 정리
 FIX_VER = "1"
 FIX_SEPARATE = False   # 일본어 다듬기를 따로 한 번 더 돌리지 않음 (번역 모델을 두 번 부르느라 2배 걸렸음)    # 일본어 다듬기 방식이 바뀌면 올림 (그대로면 번역 다시 할 때 다듬은 일본어를 다시 씀)     # 번역 방식이 바뀌면 올림 → '번역만 다시 하기' 버튼이 뜸 (받아쓰기는 그대로)
 
@@ -1534,7 +1548,7 @@ def make_subtitles(src, out_json, job=None, profile=None, retranslate=False, fre
         except Exception:
             traceback.print_exc()
         t_tr = time.time()
-        translate_lines(lines, job, f0=f0, prof=prof, skip_fix=skip_fix)
+        translate_lines(lines, job, f0=f0, prof=prof, skip_fix=skip_fix, title=os.path.splitext(os.path.basename(src))[0])
         times["번역"] = round(time.time() - t_tr)
         tr_lines = [{k: v for k, v in l.items() if k not in ("src_t",)} for l in lines]
         lines = resegment(split_speakers([dict(l) for l in lines]))
