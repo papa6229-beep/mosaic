@@ -3837,6 +3837,36 @@ def _fix_one(d, job, burn=False, times=None, sub=False):
     return frames, fps, op
 
 
+@app.post("/review/<jid>/scenes")
+def review_scenes(jid):
+    """장면 편집 탐지: 본편에서 장면이 바뀌는 자리(프레임)를 찾음 → 검수 화면이 그 자리를 나눔(편집 추가). 진행은 /status/<id>"""
+    d = _jdir(jid)
+    if not d:
+        return jsonify(error="없는 작업"), 404
+    r = json.load(open(os.path.join(d, "review.json"), encoding="utf-8"))
+    sid = os.path.basename(jid) + "_scenes_" + uuid.uuid4().hex[:4]
+    state[sid] = {"pct": 0, "msg": "장면 바뀌는 자리 찾는 중", "done": False, "kind": "scenes"}
+
+    def run():
+        job = state[sid]
+        try:
+            fps, n = float(r["fps"]), int(r["n"])
+            cmd = [ffmpeg_exe(), "-hide_banner", "-i", r["src"], "-an", "-sn",
+                   "-vf", "scale=320:-2,select='gt(scene,0.35)',showinfo", "-f", "null", "-"]
+            res = _run_prog(cmd, n / fps, job, "장면 바뀌는 자리 찾는 중")
+            fs = []
+            for m in re.finditer(r"pts_time:\s*([\d.]+)", res.stderr.decode("utf-8", "ignore")):
+                f = int(round(float(m.group(1)) * fps))
+                if 0 < f < n and (not fs or f - fs[-1] >= max(1, round(fps / 2))):   # 0.5초 안에 또 바뀐 건 하나로
+                    fs.append(f)
+            job.update(pct=100, done=True, msg="완료", frames=fs)
+        except Exception as e:
+            traceback.print_exc()
+            job.update(error=str(e)[:300], done=True, msg="오류")
+    threading.Thread(target=run, daemon=True).start()
+    return jsonify(job=sid)
+
+
 @app.post("/review/<jid>/render")
 def review_render(jid):
     d = _jdir(jid)

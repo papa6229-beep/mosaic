@@ -64,8 +64,48 @@ def ins_list(cut, n):
         if p and os.path.isfile(p):
             out.append({"at": max(0, min(n, int(it.get("at", 0)))), "path": p, "name": it.get("name") or os.path.basename(p), "k": k,
                         "cuts": [(float(a), float(b)) for a, b in (it.get("cuts") or []) if float(b) > float(a)],
-                        "over": it.get("mode") == "over"})
+                        "over": it.get("mode") == "over", "speed": speed_of(it)})
     out.sort(key=lambda x: (x["at"], x["k"]))
+    return out
+
+
+def speed_of(it):
+    """끼워 넣은 영상 재생 속도 (1 = 그대로 · 0.25 ~ 4)"""
+    try:
+        return max(0.25, min(4.0, float(it.get("speed") or 1)))
+    except (TypeError, ValueError):
+        return 1.0
+
+
+def _atempo(sp):
+    """소리 빠르기 (음 높이는 그대로) — atempo 한 번은 0.5~2배라 넘으면 여러 번"""
+    fs, r = [], sp
+    while r > 2.0:
+        fs.append("atempo=2.0"); r /= 2.0
+    while r < 0.5:
+        fs.append("atempo=0.5"); r /= 0.5
+    fs.append(f"atempo={r:.6f}")
+    return ",".join(fs)
+
+
+def split_keys(cut, D=1):
+    """편집 추가(나눈 자리) 중 디졸브가 걸린 곳만 → 결과 장 번호 (디졸브가 없으면 나눠도 결과가 같으므로 저장할 때 나누지 않음)"""
+    dis = (cut or {}).get("dis") or {}
+    cs = []
+    for k in dis:
+        if str(k).startswith("c:"):
+            try:
+                cs.append(int(str(k)[2:]))
+            except ValueError:
+                pass
+    out = set()
+    for f in (cut or {}).get("splits", []) or []:
+        try:
+            f = int(f)
+        except (TypeError, ValueError):
+            continue
+        if any(abs(f - c) <= D for c in cs):
+            out.add(-(-f // D))
     return out
 
 
@@ -149,7 +189,7 @@ def vol_expr(ks):
 
 
 def has_cut(cut, n):
-    return bool(norm(cut, n) or ins_list(cut, n) or fades(cut) or vol_keys(cut))   # (디졸브는 붙는 자리가 있어야 하니 빼기·끼워 넣기가 있을 때만)
+    return bool(norm(cut, n) or ins_list(cut, n) or fades(cut) or vol_keys(cut) or split_keys(cut))   # (디졸브는 붙는 자리가 있어야 하니 빼기·끼워 넣기가 있을 때만)
 
 
 def plan(cut, n, D, ofr):
@@ -174,7 +214,7 @@ def plan(cut, n, D, ofr):
     for it in ins:                                      # 덮어쓰기: 그 자리부터 영상 길이만큼 본편을 뺌
         if it["over"] and it["parts"]:
             o0 = -(-it["at"] // D)
-            tot = sum(nf_ for _, nf_ in it["parts"])
+            tot = sum(max(1, int(nf_ / it["speed"] + 0.5)) for _, nf_ in it["parts"])
             if o0 < No:
                 cuts.append((o0, min(No - 1, o0 + tot - 1)))
     cuts.sort()
@@ -199,7 +239,7 @@ def plan(cut, n, D, ofr):
     if s < No:
         keep.append((s, No))
     seq = []
-    pts = sorted({it["o"] for it in ins})
+    pts = sorted({it["o"] for it in ins} | split_keys(cut, D))
     for a, b in keep:                                   # 남기는 구간을 끼워 넣을 자리마다 나눔
         cuts_in = [p for p in pts if a < p < b]
         edges = [a] + cuts_in + [b]
@@ -211,12 +251,19 @@ def plan(cut, n, D, ofr):
     for seg in seq:
         for it in ins:
             if it["o"] == seg[1] and id(it) not in used:
-                out += [("i", it["path"], nf_, nf_ / fr, sf_, it["k"], j_, len(it["parts"])) for j_, (sf_, nf_) in enumerate(it["parts"])]; used.add(id(it))
+                out += _ins_seq(it, fr); used.add(id(it))
         out.append(seg)
     for it in ins:                                      # 남은 것 (맨 뒤, 또는 빼는 구간 뒤 끝)
         if id(it) not in used:
-            out += [("i", it["path"], nf_, nf_ / fr, sf_, it["k"], j_, len(it["parts"])) for j_, (sf_, nf_) in enumerate(it["parts"])]; used.add(id(it))
+            out += _ins_seq(it, fr); used.add(id(it))
     return out
+
+
+def _ins_seq(it, fr):
+    """끼워 넣는 영상 조각들 → ("i", 파일, 원본 장수, 결과 길이초, 시작장, 번호, 조각번호, 조각수, 속도)"""
+    sp = it["speed"]
+    return [("i", it["path"], nf_, Fraction(max(1, int(nf_ / sp + 0.5))) / fr, sf_, it["k"], j_, len(it["parts"]), sp)
+            for j_, (sf_, nf_) in enumerate(it["parts"])]
 
 
 def time_map(cut, n, fps, D, ofr):
@@ -275,14 +322,17 @@ def apply(src_out, cut, n, D, ofr, enc, fmt, W, H, info, job, run_prog, hw=False
             for j in range(len(auds)):
                 fc.append(f"[0:a:{j}]atrim=start={float(a / fr):.6f}:end={float(b / fr):.6f},asetpts=PTS-STARTPTS[a{k}_{j}]")
         else:
-            i, nf, du = idx[s[1]], s[2], float(s[3])
+            i, nf, du = idx[s[1]], s[2], float(s[3])        # nf = 원본에서 쓰는 장 수 · du = 결과에서의 길이(초, 속도 반영)
             sf = s[4] if len(s) > 4 else 0                  # 끼워 넣는 영상 안에서 시작 장 (그 안에서 뺀 곳이 있으면 남긴 조각마다)
+            sp = s[8] if len(s) > 8 else 1.0               # 재생 속도
+            nfo = max(1, int(nf / sp + 0.5))                    # 결과 장 수
             ss = float(sf / fr)
+            dus = float(nf / fr)                            # 원본에서 쓰는 길이(초)
             fd = ins_fade(cut, s[5]) if len(s) > 5 else None   # 끼워 넣은 영상: 처음 조각은 서서히 나타나기, 마지막 조각은 서서히 사라지기
             fx = ""
             off = len(s) > 5 and bool((((cut or {}).get("ins") or [])[s[5]] or {}).get("off"))   # 꺼 둔 영상: 같은 길이의 검정 화면·무음
             if off:
-                fc.append(f"color=c=black:s={W}x{H}:r={ofr}:d={du + 1:.6f},setsar=1,trim=end_frame={nf},setpts=PTS-STARTPTS,format={fmt},settb=AVTB[v{k}]")
+                fc.append(f"color=c=black:s={W}x{H}:r={ofr}:d={du + 1:.6f},setsar=1,trim=end_frame={nfo},setpts=PTS-STARTPTS,format={fmt},settb=AVTB[v{k}]")
                 for j, A in enumerate(auds):
                     fc.append(f"anullsrc=r={A['sr']}:cl={A['layout']},atrim=end={du:.6f},asetpts=PTS-STARTPTS[a{k}_{j}]")
                 cat += f"[v{k}]" + "".join(f"[a{k}_{j}]" for j in range(len(auds)))
@@ -294,11 +344,14 @@ def apply(src_out, cut, n, D, ofr, enc, fmt, W, H, info, job, run_prog, hw=False
                 if s[6] == s[7] - 1 and fo > 0:
                     fx += f",fade=t=out:st={max(0.0, du - fo):.4f}:d={min(fo, du):.4f}:color={col}"
             fc.append(f"[{i}:v]scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1,"
-                      f"fps={ofr},trim=start_frame={sf}:end_frame={sf + nf},setpts=PTS-STARTPTS{fx},format={fmt},settb=AVTB[v{k}]")
+                      f"fps={ofr},trim=start_frame={sf}:end_frame={sf + nf},setpts=PTS-STARTPTS"
+                      + ("" if sp == 1 else f",setpts=PTS/{sp:.6f},fps={ofr},trim=end_frame={nfo},setpts=PTS-STARTPTS")
+                      + f"{fx},format={fmt},settb=AVTB[v{k}]")
             for j, A in enumerate(auds):
                 if ins_a[s[1]]:                         # 끼워 넣는 영상의 소리 (없으면 무음)
                     fc.append(f"[{i}:a:0]aresample={A['sr']},aformat=channel_layouts={A['layout']},apad,"
-                              f"atrim=start={ss:.6f}:end={ss + du:.6f},asetpts=PTS-STARTPTS[a{k}_{j}]")
+                              f"atrim=start={ss:.6f}:end={ss + dus:.6f},asetpts=PTS-STARTPTS"
+                              + ("" if sp == 1 else f",{_atempo(sp)},apad,atrim=end={du:.6f},asetpts=PTS-STARTPTS") + f"[a{k}_{j}]")
                 else:
                     fc.append(f"anullsrc=r={A['sr']}:cl={A['layout']},atrim=end={du:.6f}[a{k}_{j}]")
         cat += f"[v{k}]" + "".join(f"[a{k}_{j}]" for j in range(len(auds)))
