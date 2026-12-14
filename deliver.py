@@ -87,3 +87,42 @@ def make(src, job=None, run_prog=None):
 
 
 FMT_NOTE = "납품 형식: MXF · MPEG-2 1920x1080 29.97 · 최대 35Mbps · PCM 한 채널 2트랙 · 00:00:00:00"
+
+
+def tc_of(sec):
+    """초 → 납품 타임코드 이름 (29.97 논드롭: 1초 = 30칸)"""
+    n = int(round(max(0.0, sec) * 30000 / 1001))
+    f, t = n % 30, n // 30
+    return f"{t // 3600:02d}:{t // 60 % 60:02d}:{t % 60:02d}:{f:02d}"
+
+
+def cut(src, a, b, job=None, run_prog=None):
+    """납품 파일(src, MXF)에서 a~b초 구간만 같은 납품 형식으로 따로 저장 (인·아웃 내보내기). 타임코드는 구간 시작 자리 그대로. 새 경로를 돌려줌"""
+    a, b = max(0.0, float(a)), float(b)
+    if b <= a:
+        raise RuntimeError("내보낼 구간이 비어 있어요")
+    ta, tb = tc_of(a), tc_of(b)
+    dst = os.path.splitext(src)[0] + f"_구간_{ta.replace(':', '')}-{tb.replace(':', '')}.mxf"
+    tmp = dst + ".part.mxf"
+    dur, fps, auds = _probe(src)
+    amap = ["-map", "0:a:0", "-map", "0:a:1"] if len(auds) >= 2 else (["-map", "0:a:0", "-map", "0:a:0"] if auds else [])
+    cmd = [_ff(), "-y", "-hide_banner", "-loglevel", "error", "-ss", f"{a:.3f}", "-i", src, "-t", f"{b - a:.3f}",
+           "-map", "0:v:0", *amap,
+           "-c:v", "mpeg2video", "-profile:v", "4", "-level:v", "4", "-r", FPS,
+           "-b:v", "30M", "-maxrate", "35M", "-minrate", "0", "-bufsize", str(VBV), "-rc_init_occupancy", str(VBV),
+           "-g", "15", "-bf", "2", "-flags", "+cgop", "-sc_threshold", "1000000000",
+           "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv",
+           "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "1",
+           "-timecode", ta, "-f", "mxf", tmp]
+    msg = f"구간만 내보내는 중 ({ta} ~ {tb})"
+    if job is not None:
+        job["msg"] = msg
+    r = run_prog(cmd, b - a, job, msg) if run_prog else subprocess.run(cmd, capture_output=True)
+    if r.returncode != 0 or not os.path.exists(tmp):
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise RuntimeError("구간 내보내기 실패: " + (r.stderr.decode("utf-8", "ignore")[-400:] if getattr(r, "stderr", None) else ""))
+    os.replace(tmp, dst)
+    return dst

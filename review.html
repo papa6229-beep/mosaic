@@ -86,6 +86,18 @@
   .dd hr,.cm hr{border:0;border-top:1px solid #44403c;margin:4px 6px}
   .cm .cmh{color:#a8a29e;font-size:12px;padding:2px 10px}
   #cmdBack{position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.35)}
+  #helpBack{position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.45)}
+  #helpBox{position:fixed;left:50%;top:4vh;transform:translateX(-50%);width:min(980px,94vw);max-height:92vh;overflow:auto;background:#211e1c;border:1px solid #78716c;border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.7);padding:14px 18px}
+  #helpBox h3{margin:16px 0 6px;font-size:15px;color:#fbbf24}#helpBox table{width:100%;border-collapse:collapse;font-size:13px}
+  #helpBox th,#helpBox td{border-bottom:1px solid #3a3532;padding:6px 8px;text-align:left;vertical-align:top}#helpBox th{color:#a8a29e;font-weight:600}
+  #helpBox td:first-child{width:22%;font-weight:600;color:#fafaf9}#helpBox td:nth-child(2){width:36%;color:#d6d3d1}#helpBox td:nth-child(3){color:#e7e5e4}
+  #helpBox kbd{background:#3a3532;border:1px solid #57534e;border-radius:4px;padding:0 4px;font-size:12px}
+  #gainBack,#disBack{position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.35)}
+  #gainBox,#disBox{position:fixed;left:50%;top:22%;transform:translateX(-50%);width:min(440px,92vw);background:#2a2624;border:1px solid #78716c;border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.7);padding:14px 16px}
+  #gainBox .gh,#disBox .gh{font-weight:700;font-size:15px;margin-bottom:6px}
+  #gainBox .gr,#disBox .gr{display:flex;align-items:center;gap:8px;margin:6px 0;font-size:14px}
+  #gainBox input[type=number]{width:80px}
+  input.tcin{width:110px;font-family:ui-monospace,Consolas,monospace;text-align:center}
   #cmdBox{position:fixed;left:50%;top:14%;transform:translateX(-50%);width:min(560px,92vw);background:#2a2624;border:1px solid #78716c;border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.7);padding:10px}
   #cmdQ{width:100%;background:var(--bg);color:var(--ink);border:1px solid var(--acc);border-radius:8px;padding:8px 12px;font:inherit;font-size:16px;outline:none}
   #cmdL{max-height:50vh;overflow:auto;margin-top:6px}
@@ -120,12 +132,12 @@
   <span id="hidBtns" style="display:none"><button id="bDraw">새 블러</button><button id="bResetAll" title="검수에서 고친 블러·표시를 모두 지우고 처음 만든 상태로">처음 상태로</button><button id="bWf" title="이 작업(블러·자막·컷 편집·의견)을 작업 파일로 저장해요. 작업 이름·내 이름을 넣으면 방송본부 규칙대로 파일 이름이 붙고, NAS 폴더를 골라 저장해요. 영상은 안 들어가요">작업 파일 저장…</button></span>
   <a id="toSubs" href="#" target="_blank" style="color:var(--acc);text-decoration:none;border:1px solid var(--acc);border-radius:8px;padding:6px 11px">자막 편집 →</a>
   <button id="bGen" class="main" style="display:none" title="자르기·끼워 넣기를 다 했으면 눌러요. 뺀 구간은 원본 모자이크 찾기·받아쓰기를 건너뛰어요">▶ 이대로 블러·자막 만들기</button>
-  <button id="bRender" class="main">수정본 만들기</button>
+  <button id="bRender" class="main">수정본 만들기</button><button id="bRange" title="M 두 곳(인·아웃) 사이 구간만 납품 형식(MXF)으로 따로 저장해요. 재생선을 그 사이에 두고 누르세요">M 사이만 내보내기</button>
   <span id="saved" style="font-size:13px;white-space:nowrap"></span><span id="msg"></span>
 </header>
 <main>
   <div>
-    <div id="tear" title="잡고 브라우저 창 밖으로 끌어내서 놓으면, 영상 화면만 따로 창으로 떼어져요 (더블클릭해도 돼요)">⠿ 영상 화면 떼어내기 — 잡고 창 밖으로 끌어내세요 (다른 모니터에 크게 띄워 보면서 고치기)</div>
+    <div id="tear" title="잡고 브라우저 창 밖으로 끌어내서 놓으면, 영상 화면만 따로 창으로 떼어져요 (더블클릭해도 돼요)">⠿ 영상 화면 떼어내기 — 잡고 창 밖으로 끌어내세요 (다른 모니터에 크게 띄워 보기)</div>
     <div id="tearPh">영상 화면을 따로 창에 띄웠어요 — 그 창을 닫으면 여기로 돌아와요 <button id="bDock">다시 붙이기</button></div>
     <div id="stage">
       <video id="v" preload="auto" playsinline></video>
@@ -134,15 +146,18 @@
       <div id="cutTag">✂ 빠지는 구간 (결과 영상에서 빠져요)</div>
     </div>
     <div class="ctl">
+      <button id="bPrevEd" title="이전 편집점(붙는 자리)으로 (↑)">↑ 이전 컷</button>
       <button id="bB1s" title="1초 뒤로 (Shift+←)">⏪ 1초</button>
       <button id="bB1f" title="1프레임 뒤로 (←)">◀ 1프레임</button>
       <button id="bPlay" title="재생/멈춤 (스페이스)" style="min-width:70px">▶ 재생</button>
       <button id="bF1f" title="1프레임 앞으로 (→)">1프레임 ▶</button>
       <button id="bF1s" title="1초 앞으로 (Shift+→)">1초 ⏩</button>
-      <select id="speed" title="재생 속도 (V 느리게 · B 빠르게)"><option value="0.25">0.25배</option><option value="0.5">0.5배</option><option value="1" selected>1배</option><option value="1.5">1.5배</option><option value="2">2배</option><option value="3">3배</option><option value="4">4배</option><option value="8">8배</option><option value="16">16배</option></select>
+      <button id="bNextEd" title="다음 편집점(붙는 자리)으로 (↓)">↓ 다음 컷</button>
+      <select id="speed" title="재생 속도 (Shift+V 느리게 · B 빠르게)"><option value="0.25">0.25배</option><option value="0.5">0.5배</option><option value="1" selected>1배</option><option value="1.5">1.5배</option><option value="2">2배</option><option value="3">3배</option><option value="4">4배</option><option value="8">8배</option><option value="16">16배</option></select>
       <button id="bMute" title="소리 켜기/끄기 (S)">🔊 소리 켬</button>
       <span class="tc"><b id="tc">0:00:00</b> · 프레임 <span id="fn">0</span> / <span id="fnN">0</span></span>
       <span style="margin-left:auto"></span>
+      <button id="bSnap" class="on" title="끌 때 재생선·편집점·표시(M)·블러 시작/끝에 착 붙어요 (Shift+S로 켜고 끄기)">🧲 스냅 켜짐</button>
       <button id="bZin" title="타임라인 크게 (자세히)">＋</button><button id="bZout" title="타임라인 작게 (넓게)">－</button>
       <span class="muted" id="zlab" style="min-width:42px"></span>
       <select id="tzSel" title="아래 작업바(타임라인) 크기 — 이 컴퓨터에 기억돼요"><option value="1">작업바 100%</option><option value="1.25">작업바 125%</option><option value="1.5">작업바 150%</option><option value="1.75">작업바 175%</option><option value="2">작업바 200%</option></select>
@@ -152,11 +167,12 @@
       <div id="hsb" title="끌어서 타임라인을 좌우로 이동 (타임라인 위에서 Shift+휠도 돼요)"><div id="hsbT"></div></div>
       <canvas id="ovw" title="전체 영상: 누르면 그 위치로"></canvas>
       <canvas id="trk" title="위 줄 = 끼워 넣은 영상 · 아래 줄 = 본편. 초록 막대 누르기 = 그 영상 선택 · 가운데 끌기 = 자리 옮기기 · 양 끝 끌기 = 앞뒤 자르기 · Del = 빼기. 영상 파일을 여기로 끌어다 놓으면 그 자리에 끼워 넣어요"></canvas>
-      <canvas id="tl" title="막대 클릭 = 선택하고 그 위치로 · 빈 곳 클릭 = 선택 풀고 그 위치로 · 막대 양 끝 끌기 = 기간 · Ctrl/Shift+클릭 = 여러 개 선택 · Shift+끌기 = 상자로 여러 개 선택"></canvas>
-      <canvas id="aud" title="소리 줄: 음파 + 주황 볼륨 선 · 선 위를 누르면 점이 생기고 끌어서 크게/작게 · 점 오른쪽 클릭 = 지우기 · 점 더블클릭 = 100% · 빈 곳 클릭 = 그 위치로"></canvas>
+      <canvas id="tl" title="막대 클릭 = 선택 (재생선은 그대로) · 빈 곳·시간 줄 클릭 = 그 위치로 · 막대 양 끝 끌기 = 기간 · Ctrl/Shift+클릭 = 여러 개 선택 · Shift+끌기 = 상자로 여러 개 선택"></canvas>
+      <canvas id="aud" title="소리 줄: 음파 + 주황 볼륨 선 · 선 위를 누르면 점이 생기고 끌어서 크게/작게 · 점 오른쪽 클릭 = 지우기 · 점 더블클릭 = 100% · 점을 고르고 G = 숫자로 (재생선은 안 움직여요)"></canvas>
     </div>
   </div>
   <div class="side">
+    <div class="row" style="justify-content:flex-end;margin:0 0 4px"><button id="bHelp" title="모든 기능을 이름 · 설명 · 하는 법으로 나눠 정리한 설명서">📖 기능 설명서</button></div>
     <h2 id="selTitle">선택한 블러 없음</h2>
     <div class="ac" data-k="all"><div class="at">블러 전체 한꺼번에 <span class="as" id="allCnt"></span></div><div class="ab">
       <div class="muted" style="font-size:12px">고르지 않아도 영상의 모든 블러에 바로 적용돼요 <span class="qi" title="Ctrl+Z로 되돌릴 수 있어요">?</span></div>
@@ -195,7 +211,7 @@
       <div class="row"><label>흐림 세기</label><input type="range" id="iBlur" min="0.5" max="3" step="0.05"><input type="number" class="pct" id="blurV" min="50" max="300" step="5"><span class="muted">%</span></div>
       <div class="row" title="블러 끝으로 갈수록 투명해지는 폭. 키우면 더 넓게 천천히, 줄이면 조금 좁게 (방송본부처럼 경계가 안 보이는 범위 안에서)"><label>가장자리 번짐</label><input type="range" id="iFea" min="0.6" max="3" step="0.05"><input type="number" class="pct" id="feaV" min="60" max="300" step="5"><span class="muted">%</span></div>
       <div class="row" title="100 = 블러가 다 보임 · 0 = 안 보임 (블러는 그대로 1개, 보이는 정도만 바뀜)"><label>보이는 정도<br><span class="muted">(투명도)</span></label><input type="range" id="iOp" min="0" max="100" step="1"><input type="number" class="pct" id="opV" min="0" max="100" step="1"><span class="muted">%</span></div>
-      <div class="row"><button id="bHide" title="블러 안에 M으로 두 곳을 표시하고 그 사이에 재생선을 둔 뒤 누르면, 그 사이만 블러가 안 보여요 (앞뒤로 서서히)">표시(M) 사이 안 보이게</button><label style="min-width:0">서서히</label><input type="number" class="pct" id="nFadeF" min="0" max="300" step="1" value="6"><span class="muted">프레임</span></div>
+      <div class="row"><button id="bHide" title="블러 안에 M으로 두 곳을 표시하고 그 사이에 재생선을 둔 뒤 누르면, 그 사이만 블러가 안 보여요 (앞뒤로 서서히)">표시(M) 사이 안 보이게</button><label style="min-width:0">서서히</label><input type="text" class="tcin" id="nFadeF" value="00:00:00:06" title="서서히 바뀌는 길이 — 00:00:00:06 처럼, 또는 6(프레임)"><span class="muted">길이</span></div>
       <div class="muted" style="font-size:12px">흐림·번짐·투명도를 바꾸면 ◇ 키가 찍혀요 <span class="qi" title="농도 키가 하나면 블러 전체가 같은 값, 다른 프레임에서 또 바꾸면 키 사이는 서서히 변해요. 보이는 정도: 100 = 다 보임 · 0 = 안 보임 (블러 개수는 그대로)">?</span></div>
       </div></div>
       <div class="row"><button id="bReset">이 블러 원래대로</button><button id="bDel" class="danger">이 블러 삭제 (Del)</button></div>
@@ -204,7 +220,7 @@
     <div class="ac" data-k="cut" id="cutSec"><div class="at">컷 편집 <span class="as" id="sumCut"></span></div><div class="ab">
     <div class="row"><button id="bCut" title="누른 곳부터 한 번 더 누른 곳까지 결과 영상에서 빼요 (X)">✂ 여기서부터 빼기 (X)</button></div>
     <div class="row"><button id="bIns" title="오프닝·클로징·중간 영상이나 다른 작업 결과물을 끼워 넣어요">＋ 영상 끼워 넣기</button></div>
-    <div class="row"><label style="min-width:0">디졸브</label><input type="number" class="pct" id="nDisF" min="1" max="300" value="15"><span class="muted">프레임</span><button id="bDis" title="재생선에서 가장 가까운 붙는 자리(뺀 자리·끼워 넣은 영상 앞뒤)에 걸어요. 앞 장면이 사라지면서 뒤 장면이 겹쳐 나타나고, 겹치는 만큼 뒤쪽이 앞으로 당겨져요 (소리도 같이 겹침)">⧓ 가까운 붙는 자리에</button></div>
+    <div class="row"><label style="min-width:0">디졸브</label><input type="text" class="tcin" id="nDisF" value="00:00:00:15" title="길이 — 00:00:00:15 처럼, 또는 15(프레임)·115(1초 15프레임)·1:00(1초)"><span class="muted">길이</span><button id="bDis" title="재생선에서 가장 가까운 붙는 자리(뺀 자리·끼워 넣은 영상 앞뒤)에 걸어요. 앞 장면이 사라지면서 뒤 장면이 겹쳐 나타나고, 겹치는 만큼 뒤쪽이 앞으로 당겨져요 (소리도 같이 겹침)">⧓ 가까운 붙는 자리에</button></div>
     <div class="row"><label style="min-width:0">소리 (M 사이)</label><button id="bVolDn" title="M 두 곳 사이에서 소리가 서서히 작아져요">🔉 서서히 작게</button><button id="bVolUp" title="M 두 곳 사이에서 소리가 서서히 커져요">🔊 서서히 크게</button><button id="bVolMute" title="M 두 곳 사이 소리를 안 들리게">🔇 안 들리게</button></div>
     <div class="row"><label style="min-width:0">화면 페이드</label><select id="fadeC" title="페이드 색"><option value="black">검정</option><option value="white">흰색</option></select>
       <span class="qi" title="M으로 두 곳을 표시하고 그 사이에 재생선을 둔 뒤 누르세요. 그 사이에서 화면이 서서히 검정(흰색)으로 사라지거나, 검정(흰색)에서 서서히 나타나요. 끼워 넣은 영상은 아래 목록에서 앞·뒤 페이드를 따로 정해요">?</span></div>
@@ -233,21 +249,25 @@
         <div class="kr"><span class="kk"><kbd>← →</kbd></span><span>1프레임 이동 (옮긴 만큼 소리가 들려요)</span></div>
         <div class="kr"><span class="kk"><kbd>Shift</kbd> <i>+</i> <kbd>← →</kbd></span><span>1초 이동</span></div>
         <div class="kr"><span class="kk"><kbd>S</kbd></span><span>소리 켜기 / 끄기</span></div>
-        <div class="kr"><span class="kk"><kbd>V</kbd> <kbd>B</kbd></span><span>재생 느리게 / 빠르게</span></div>
+        <div class="kr"><span class="kk"><kbd>Shift</kbd> <i>+</i> <kbd>V</kbd> <i>/</i> <kbd>B</kbd></span><span>재생 느리게 / 빠르게</span></div>
+        <div class="kr"><span class="kk"><kbd>↑ ↓</kbd></span><span>이전 / 다음 편집점(붙는 자리)</span></div>
+        <div class="kr"><span class="kk"><kbd>T</kbd></span><span>타임코드로 이동</span></div>
       </div>
       <div class="kg"><div class="kt">보면서 표시 → 나중에 고치기</div>
         <div class="kr"><span class="kk"><kbd>M</kbd></span><span>지금 위치 표시 / 지우기</span></div>
         <div class="kr"><span class="kk"><kbd>J</kbd> <kbd>H</kbd></span><span>다음 / 이전 표시로 (1초 앞에서)</span></div>
       </div>
       <div class="kg"><div class="kt">컷 편집</div>
-        <div class="kr"><span class="kk"><kbd>X</kbd></span><span>빼기 시작 → 한 번 더 X = 끝 (그 사이를 결과에서 뺌)</span></div>
+        <div class="kr"><span class="kk"><kbd>C</kbd></span><span>빼기(자르기) 시작 → 한 번 더 C = 끝 (그 사이를 결과에서 뺌 · X도 돼요)</span></div>
+        <div class="kr"><span class="kk"><kbd>X 띠 더블클릭</kbd></span><span>디졸브 길이 바꾸기 · 디졸브만 지우기</span></div>
+        <div class="kr"><span class="kk"><kbd>G</kbd></span><span>오디오 크기 숫자로 (dB)</span></div>
                 <div class="kr"><span class="kk">초록 영상 끌기</span><span>끼워 넣은 영상 자리 옮기기 (누르기만 하면 그 영상으로)</span></div>
         <div class="kr"><span class="kk">막대 끝 끌기</span><span>안쪽 = 잘라 내기 · 바깥쪽 = 되살리기 (바로 줄어든 모습)</span></div>
         <div class="kr"><span class="kk"><kbd>W</kbd></span><span>고른 영상: 끼워 넣기 ↔ 덮어쓰기</span></div>
         <div class="kr"><span class="kk"><kbd>재생</kbd></span><span>빼는 구간은 건너뛰며 재생</span></div>
       </div>
       <div class="kg"><div class="kt">블러 고르기</div>
-        <div class="kr"><span class="kk"><kbd>클릭</kbd></span><span>블러 선택</span></div>
+        <div class="kr"><span class="kk"><kbd>클릭</kbd></span><span>블러 선택 (재생선은 그대로)</span></div>
         <div class="kr"><span class="kk"><kbd>Shift</kbd> <i>+</i> <kbd>클릭</kbd></span><span>여러 개 선택</span></div>
         <div class="kr"><span class="kk"><kbd>A</kbd></span><span>지금 화면의 블러 모두 선택</span></div>
         <div class="kr"><span class="kk"><kbd>빈 곳 클릭</kbd> <i>·</i> <kbd>Esc</kbd></span><span>선택 풀기</span></div>
@@ -271,6 +291,7 @@
         <div class="kr"><span class="kk"><kbd>막대 끝 끌기</kbd></span><span>기간 늘이기 / 줄이기</span></div>
       </div>
       <div class="kg"><div class="kt">타임라인</div>
+        <div class="kr"><span class="kk"><kbd>Shift</kbd> <i>+</i> <kbd>S</kbd></span><span>스냅 켜기 / 끄기 (기본 켜짐)</span></div>
         <div class="kr"><span class="kk"><kbd>Ctrl</kbd> <i>+</i> <kbd>휠</kbd></span><span>넓히기 / 좁히기</span></div>
         <div class="kr"><span class="kk"><kbd>Shift</kbd> <i>+</i> <kbd>휠</kbd></span><span>좌우로 옮기기</span></div>
         <div class="kr"><span class="kk"><kbd>Ctrl</kbd> <i>+</i> <kbd>클릭</kbd></span><span>여러 개 선택</span></div>
@@ -279,10 +300,13 @@
       </div>
       <div class="kg"><div class="kt">편집</div>
         <div class="kr"><span class="kk"><kbd>Del</kbd></span><span>삭제</span></div>
-        <div class="kr"><span class="kk"><kbd>G</kbd></span><span>고른 블러 합치기</span></div>
+        <div class="kr"><span class="kk"><kbd>Shift</kbd> <i>+</i> <kbd>G</kbd></span><span>고른 블러 합치기</span></div>
+        <div class="kr"><span class="kk"><kbd>V</kbd></span><span>선택 도구 (그리기 끄기)</span></div>
         <div class="kr"><span class="kk"><kbd>N</kbd></span><span>새 블러 그리기</span></div>
         <div class="kr"><span class="kk"><kbd>K</kbd></span><span>지금 프레임 키프레임 지우기</span></div>
-        <div class="kr"><span class="kk"><kbd>Ctrl</kbd> <i>+</i> <kbd>Z</kbd></span><span>되돌리기</span></div>
+        <div class="kr"><span class="kk"><kbd>Ctrl</kbd> <i>+</i> <kbd>C</kbd> <kbd>X</kbd> <kbd>V</kbd></span><span>키 복사 / 잘라내기 / 붙여넣기</span></div>
+        <div class="kr"><span class="kk"><kbd>Ctrl</kbd> <i>+</i> <kbd>Z</kbd></span><span>되돌리기 · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> 다시 실행</span></div>
+        <div class="kr"><span class="kk"><kbd>Ctrl</kbd> <i>+</i> <kbd>S</kbd></span><span>저장 · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> 작업 파일로 저장</span></div>
       </div>
     </div>
     </div></div>
@@ -301,7 +325,7 @@ let M, SEG, PLAN, ED;     // 정보, 구간표, 블러 계획, 고친 내용
 let NOTES = null;                // 의견 목록 (아래 '의견'에서 채움)
 let cur = 0, sel = null, selSet = new Set(), tool = null, drag = null, hist = [], showOutline = true, showPreview = true;
 let tlStart = 0, tlSpan = 600;      // 타임라인 보기 범위 (프레임)
-const FADE = [0.2, 0.5, 0.8];
+const FADE = [];   // 블러 앞뒤 자동 페이드 없음 (예전: 20·50·80%) — 필요하면 보이는 정도(투명도)로
 
 // ---------- 타원 계산 ----------
 function axesOf(A) {                // A=[[a,b],[b,c]] → 긴반지름 rx, 짧은반지름 ry, 긴축 각도
@@ -432,6 +456,7 @@ function baseAt(sid, f) {           // 그 구간의 f 프레임 원래 타원 (
 function ellsAt(f) {
   const out = [];
   for (const e of (PLAN[f] || [])) {
+    if (e[2] < 0.999) continue;                       // 예전에 저절로 붙던 앞뒤 3프레임 페이드(20·50·80%)는 안 씀 — 컷 자리 잔상 (필요하면 투명도로)
     const sid = e[3], ed = sid == null ? null : segEd(sid);
     if (!ed) { out.push({ cx: e[0][0], cy: e[0][1], A: e[1], w: e[2], sid, kind: "s" }); continue; }
     if (ed.del) continue;
@@ -452,15 +477,15 @@ function ellsAt(f) {
     if (f >= a && f < st.start) { const e = ext(st.start, st.start); if (e) out.push({ ...e, w: 1, sid, kind: "s", ...L, shape: ed.shape || "e" }); }
     if (f <= b && f > st.end) { const e = ext(st.end, st.end); if (e) out.push({ ...e, w: 1, sid, kind: "s", ...L, shape: ed.shape || "e" }); }
     const fi = [a - 3, a - 2, a - 1].indexOf(f), fo = [b + 1, b + 2, b + 3].indexOf(f);
-    if (fi >= 0) { const e = ext(Math.max(a, st.start), st.start); if (e) out.push({ ...e, w: FADE[fi], sid, kind: "s", ...L, shape: ed.shape || "e" }); }
-    if (fo >= 0) { const e = ext(Math.min(b, st.end), st.end); if (e) out.push({ ...e, w: FADE[2 - fo], sid, kind: "s", ...L, shape: ed.shape || "e" }); }
+    if (FADE.length && fi >= 0) { const e = ext(Math.max(a, st.start), st.start); if (e) out.push({ ...e, w: FADE[fi], sid, kind: "s", ...L, shape: ed.shape || "e" }); }
+    if (FADE.length && fo >= 0) { const e = ext(Math.min(b, st.end), st.end); if (e) out.push({ ...e, w: FADE[2 - fo], sid, kind: "s", ...L, shape: ed.shape || "e" }); }
   }
   ED.added.forEach((ad, k) => {
     if (ad.del) return;
     let w = 0;
     if (f >= ad.start && f <= ad.end) w = 1;
     else { const fi = [ad.start - 3, ad.start - 2, ad.start - 1].indexOf(f), fo = [ad.end + 1, ad.end + 2, ad.end + 3].indexOf(f);
-           if (fi >= 0) w = FADE[fi]; else if (fo >= 0) w = FADE[2 - fo]; }
+           if (FADE.length && fi >= 0) w = FADE[fi]; else if (FADE.length && fo >= 0) w = FADE[2 - fo]; }
     if (w > 0) { const o = ad.keys && ad.keys.length ? offAt(ad, f) : offAt({}, f);
       const rx = Math.max(ad.rx * o.scale * o.sx, 5), ry = Math.max(ad.ry * o.scale * o.sy, 5), ang = (ad.ang || 0) + o.rot;
       const pn = ad.pin && f >= (ad.pin[2] ?? -1) ? ad.pin : null;
@@ -893,15 +918,16 @@ TRK.addEventListener("pointerdown", ev => {
     selIns = h.p.k; drag = { type: "trkIns", k: h.p.k, p: h.p, off: h.g - h.p.g0, g: h.g, x0: ev.clientX, moved: false, at: null };
     msg(`'${h.p.it.name}' 골랐어요 — 가운데를 끌면 자리 옮기기 · 막대 끝을 끌면 잘라 내기(바깥쪽으로 끌면 되살리기) · 재생선 놓고 X, X = 중간 잘라 내기 · Del = 이 영상 빼기 · W = 끼워 넣기/덮어쓰기 바꾸기 (지금: ${h.p.it.mode === "over" ? "덮어쓰기" : "끼워 넣기"})`, "ok");
     drawTL(); return; }
-  selIns = null; drag = { type: "trkSeek" }; goG(h.g); drawTL();     // 본편 줄 / 빈 곳: 그 위치로 (누른 채 끌면 따라감)
+  selIns = null; drag = { type: "trkNone" }; drawTL();     // 본편 줄 / 빈 곳: 선택만 풀기 (재생선은 그대로)
 });
 TRK.addEventListener("pointermove", ev => {
   if (!M) return;
   if (!drag) { const h = trkHit(ev); TRK.style.cursor = h.edge ? "ew-resize" : h.row === 0 && h.p ? "grab" : "pointer"; return; }
   if (drag.type === "trkSeek") { if (!switching) goG(trkHit(ev).g); return; }
-  if (drag.type === "trkIns") { if (Math.abs(ev.clientX - drag.x0) > 4) drag.moved = true; if (drag.moved) { TRK.style.cursor = "grabbing"; insDragMove(trkHit(ev).g - drag.off); } return; }
+  if (drag.type === "trkIns") { if (Math.abs(ev.clientX - drag.x0) > 4) drag.moved = true; if (drag.moved) { TRK.style.cursor = "grabbing"; insDragMove(snapG(trkHit(ev).g - drag.off, tlSpan / TRK.getBoundingClientRect().width, { noBars: true })); } return; }
   if (drag.type === "trkTrim") {
-    const d = drag, dv = (trkHit(ev).g - d.gs) * (d.unit === "f" ? 1 : 1 / MF), kept = d.kept0.map(x => x.slice()), K = kept[d.idx];
+    const gS = snapG(trkHit(ev).g, tlSpan / TRK.getBoundingClientRect().width, { noBars: true, skip: p => Math.abs(p - drag.gs) < 0.5 });   // 스냅: 재생선·편집점·표시
+    const d = drag, dv = (gS - d.gs) * (d.unit === "f" ? 1 : 1 / MF), kept = d.kept0.map(x => x.slice()), K = kept[d.idx];
     const minLen = d.unit === "f" ? 1 : 0.2;
     if (d.side === "L") { const lo = d.idx > 0 ? kept[d.idx - 1][1] : 0; K[0] = Math.max(lo, Math.min(K[1] - minLen, d.v0 + dv)); if (d.unit === "f") K[0] = Math.round(K[0]); }
     else { const hi = d.idx + 1 < kept.length ? kept[d.idx + 1][0] : d.N; K[1] = Math.min(hi, Math.max(K[0] + minLen, d.v0 + dv)); if (d.unit === "f") K[1] = Math.round(K[1]); }
@@ -913,14 +939,13 @@ TRK.addEventListener("pointermove", ev => {
 });
 TRK.addEventListener("pointerup", () => {
   const d = drag; if (!d || !d.type.startsWith("trk")) return; drag = null; TRK.style.cursor = "";
-  if (d.type === "trkIns") { if (!insDragEnd(d)) { selectOnly(null); enterPiece(d.p, localIn(d.p, d.g)); } return; }
+  if (d.type === "trkIns") { insDragEnd(d); return; }      // 그냥 누름 = 고르기만 (재생선은 그대로)
   if (d.type === "trkTrim") {
     if (!d.moved) { unsnap(); return; }
     changed();
     const ps = PIECES.filter(p => d.o === "m" ? p.kind === "m" : p.kind === "i" && p.k === d.o);
     const v = d.unit === "f" ? d.val : Math.round(d.val * d.fps), q = ps.find(p => (d.side === "L" ? p.la : p.lb) === v) || ps[0];
-    if (q) goG(d.side === "L" ? q.g0 : Math.max(q.g0, q.g1 - 1));   // 잘린 경계로 가서 보여 줌
-    msg(`${d.name}: 막대 끝을 옮겼어요 (되돌리기: Ctrl+Z)`, "ok");
+    msg(`${d.name}: 막대 끝을 옮겼어요 (되돌리기: Ctrl+Z) — 재생선은 그대로예요`, "ok");
   }
 });
 // ---------- 영상 파일을 끌어다 놓으면 그 자리에 끼워 넣기 (타임라인 = 놓은 곳 / 영상 화면 = 지금 위치 앞) ----------
@@ -1292,9 +1317,51 @@ function joints() {                          // 붙는 자리 모두 (합친 결
 function addDissolve() {
   const js = joints(); if (!js.length) { msg("붙는 자리가 없어요 — 빼기(X)나 영상 끼워 넣기를 한 곳에 걸 수 있어요", "bad"); return; }
   const g = toG(cur), j = js.reduce((b, x) => Math.abs(x.g - g) < Math.abs(b.g - g) ? x : b);
-  const fr = Math.max(1, Math.round(+$("nDisF").value || 15));
+  const fr = Math.max(1, parseLen($("nDisF").value, 15)); $("nDisF").value = lenTC(fr);
   snapCut(); const C = CUT(); C.dis = C.dis || {}; C.dis[j.key] = +(fr / MF).toFixed(4); changed();
   msg(`${fmtG(j.g)} 붙는 자리에 디졸브 ${fr}프레임 — 앞뒤 장면이 겹치는 만큼 뒤쪽이 앞으로 당겨져요 (블러·자막도 같이)`, "ok");
+}
+// ---------- 길이 입력: 00:00:00:00 (1초 = 30칸, 논드롭) · 15 = 15프레임 · 115 = 1초 15프레임 · 1:00 = 1초 ----------
+function parseLen(t, def = 0) {
+  t = String(t || "").trim(); if (!t) return def;
+  let p;
+  if (/[:;.]/.test(t)) p = t.split(/[:;.]/).map(x => +x || 0);
+  else { const d = t.replace(/\D/g, ""); if (!d) return def; const z = d.padStart(8, "0").slice(-8); p = [z.slice(0, 2), z.slice(2, 4), z.slice(4, 6), z.slice(6, 8)].map(Number); }
+  while (p.length < 4) p.unshift(0);
+  const [h, m, sec, f] = p.slice(-4); const n = ((h * 60 + m) * 60 + sec) * 30 + f;
+  return isFinite(n) ? Math.max(0, Math.round(n)) : def;
+}
+function lenTC(n) { n = Math.max(0, Math.round(n || 0)); const f = n % 30, t = Math.floor(n / 30), p = x => String(x).padStart(2, "0");
+  return `${p(Math.floor(t / 3600))}:${p(Math.floor(t / 60) % 60)}:${p(t % 60)}:${p(f)}`; }
+function disNear(del) {              // 재생선에서 가장 가까운 디졸브 (del = 지우기, 아니면 길이 바꾸기)
+  const D = CUT().dis || {}, js = joints().filter(j => D[j.key] != null);
+  if (!js.length) { msg("걸려 있는 디졸브가 없어요", "bad"); return; }
+  const g = toG(cur), j = js.reduce((b, x) => Math.abs(x.g - g) < Math.abs(b.g - g) ? x : b);
+  if (del) { snapCut(); delete D[j.key]; changed(); msg(`${fmtG(j.g)} 디졸브만 지웠어요 (클립은 그대로 · 되돌리기: Ctrl+Z)`, "ok"); }
+  else disDialog(j.key);
+}
+function disDialog(key) {            // 디졸브 길이 바꾸기 창 (00:00:00:00) · 디졸브만 지우기
+  const D = CUT().dis || {}; if (D[key] == null) return;
+  closePop(); if ($("disBack")) return;
+  const back = document.createElement("div"); back.id = "disBack";
+  back.innerHTML = `<div id="disBox"><div class="gh">디졸브 길이</div>
+    <div class="gr">길이 <input type="text" class="tcin" id="disT" value="${lenTC(Math.round(D[key] * MF))}"></div>
+    <div class="muted" style="font-size:12px;margin:4px 0 10px">00:00:00:15 처럼 · 숫자만 치면 15 = 15프레임, 115 = 1초 15프레임 · 1:00 = 1초</div>
+    <div class="row" style="justify-content:space-between"><button id="disDel" class="danger">디졸브만 지우기</button><span><button id="disNo">취소 (Esc)</button> <button id="disOk" class="main">확인 (Enter)</button></span></div></div>`;
+  document.body.appendChild(back);
+  const close = () => back.remove();
+  $("disOk").onclick = () => { const n = parseLen($("disT").value, 0); if (n < 1) { msg("길이는 1프레임 이상이에요", "bad"); return; }
+    snapCut(); CUT().dis[key] = +(n / MF).toFixed(4); changed(); close(); msg(`디졸브 길이 ${lenTC(n)}`, "ok"); };
+  $("disDel").onclick = () => { snapCut(); delete CUT().dis[key]; changed(); close(); msg("디졸브만 지웠어요 (클립은 그대로)", "ok"); };
+  $("disNo").onclick = close;
+  back.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); else if (e.key === "Enter") { e.preventDefault(); $("disOk").click(); } });
+  back.addEventListener("pointerdown", e => { if (e.target === back) close(); });
+  setTimeout(() => { $("disT").focus(); $("disT").select(); }, 30);
+}
+function disAt(ev, cv) {             // 화면 위치가 디졸브 X 띠 위인지 → 그 디졸브 이름
+  const r = cv.getBoundingClientRect(), g = tlStart + (ev.clientX - r.left) / r.width * tlSpan, tol = 5 * tlSpan / r.width;
+  for (const q of PIECES) if (q.ov > 0 && g >= q.g0 - tol && g <= q.g0 + q.ov + tol) return q.jk;
+  return null;
 }
 function jointKey(pv, q) {                   // 붙는 자리 이름 (서버 cutedit.joint_key와 같은 규칙)
   if (q.kind === "i") return q.sub === 0 ? `i${q.k}:in` : `i${q.k}:s${q.sub}`;
@@ -1425,11 +1492,11 @@ function showCuts() {
       + `<button class="ed" data-insmode="${i}" title="끼워 넣기 = 본편이 뒤로 밀림 · 덮어쓰기 = 그 자리 본편을 영상 길이만큼 가림">${it.mode === "over" ? "덮어쓰기" : "끼워 넣기"}</button>`
       + `<button class="x" data-ins="${i}" title="이 영상 빼기">✕</button></div>`
       + `<div class="it fd"><span class="muted" style="font-size:12px">페이드</span><select data-insfc="${i}"><option value="">없음</option><option value="black"${(it.fade || {}).c === "black" ? " selected" : ""}>검정</option><option value="white"${(it.fade || {}).c === "white" ? " selected" : ""}>흰색</option></select>`
-      + (it.fade && it.fade.c ? `<span class="muted" style="font-size:12px">앞</span><input type="number" class="pct" min="0" max="600" data-insfi="${i}" value="${Math.round((it.fade.i || 0) * MF)}"><span class="muted" style="font-size:12px">뒤</span><input type="number" class="pct" min="0" max="600" data-insfo="${i}" value="${Math.round((it.fade.o || 0) * MF)}"><span class="muted" style="font-size:12px">프레임</span>` : "")
+      + (it.fade && it.fade.c ? `<span class="muted" style="font-size:12px">앞</span><input type="text" class="tcin" data-insfi="${i}" value="${lenTC(Math.round((it.fade.i || 0) * MF))}"><span class="muted" style="font-size:12px">뒤</span><input type="text" class="tcin" data-insfo="${i}" value="${lenTC(Math.round((it.fade.o || 0) * MF))}">` : "")
       + `</div>` });
     (it.cuts || []).forEach(([s, e], j) => items.push({ t: it.at + 0.5, h: `<div class="it cut"><button class="go" data-g="${pc ? pc.g0 + s * MF : toG(it.at, MAIN)}">✂ ${esc(it.name)} 안 ${s.toFixed(1)}~${e.toFixed(1)}초 빼기 · ${(e - s).toFixed(1)}초</button><button class="x" data-icut="${i}.${j}" title="이 빼기 취소">✕</button></div>` })); });
   for (const [key, sec] of Object.entries(c.dis || {})) { const q = PIECES.find(p => p.jk === key); if (!q) continue;
-    items.push({ t: q.g0, h: `<div class="it dis"><button class="go" data-g="${q.g0}">⧓ ${fmtG(q.g0)} 디졸브 ${Math.round(sec * MF)}프레임 · ${key.startsWith("i") ? "끼워 넣은 영상 " + (key.endsWith(":in") ? "앞" : key.endsWith(":out") ? "뒤" : "안") : "뺀 자리"}</button><button class="x" data-dis="${esc(key)}" title="이 디졸브 빼기">✕</button></div>` }); }
+    items.push({ t: q.g0, h: `<div class="it dis"><button class="go" data-g="${q.g0}">⧓ ${fmtG(q.g0)} 디졸브 ${lenTC(Math.round(sec * MF))} · ${key.startsWith("i") ? "끼워 넣은 영상 " + (key.endsWith(":in") ? "앞" : key.endsWith(":out") ? "뒤" : "안") : "뺀 자리"}</button><button class="ed" data-disl="${esc(key)}" title="길이 바꾸기 (00:00:00:00)">길이</button><button class="x" data-dis="${esc(key)}" title="이 디졸브만 지우기 (클립은 그대로)">✕</button></div>` }); }
   c.fades.forEach((f, i) => items.push({ t: f.s0 * MF, h: `<div class="it fade"><button class="go" data-g="${f.s0 * MF}">${f.t === "out" ? "◐" : "◑"} ${fmtG(f.s0 * MF)} ~ ${fmtG(f.s1 * MF)} 서서히 ${f.c === "white" ? "흰색" : "검정"}${f.t === "out" ? "으로 사라지기" : "에서 나타나기"} · ${(f.s1 - f.s0).toFixed(1)}초</button><button class="x" data-fade="${i}" title="이 페이드 빼기">✕</button></div>` }));
   items.sort((p, q) => p.t - q.t);
   $("sumCut").textContent = (c.cuts.length ? `빼기 ${c.cuts.length}` : "") + (c.ins.length ? ` 끼움 ${c.ins.length}` : "") + (c.fades.length ? ` 페이드 ${c.fades.length}` : "") + (Object.keys(c.dis || {}).length ? ` 디졸브 ${Object.keys(c.dis).length}` : "") + ((c.vol || []).length ? ` 볼륨 점 ${c.vol.length}` : "") || "없음";
@@ -1440,12 +1507,13 @@ function showCuts() {
   el.querySelectorAll("button[data-icut]").forEach(b => b.onclick = () => { const [k, j] = b.dataset.icut.split(".").map(Number); snapCut(); CUT().ins[k].cuts.splice(j, 1); changed(); });
   el.querySelectorAll("button[data-ins]").forEach(b => b.onclick = () => removeIns(+b.dataset.ins));
   el.querySelectorAll("button[data-fade]").forEach(b => b.onclick = () => { snapCut(); CUT().fades.splice(+b.dataset.fade, 1); changed(); });
-  el.querySelectorAll("button[data-dis]").forEach(b => b.onclick = () => { snapCut(); delete CUT().dis[b.dataset.dis]; changed(); });
+  el.querySelectorAll("button[data-dis]").forEach(b => b.onclick = () => { snapCut(); delete CUT().dis[b.dataset.dis]; changed(); msg("디졸브만 지웠어요 (클립은 그대로)", "ok"); });
+  el.querySelectorAll("button[data-disl]").forEach(b => b.onclick = () => disDialog(b.dataset.disl));
   el.querySelectorAll("select[data-insfc]").forEach(x => x.onchange = () => { const it = CUT().ins[+x.dataset.insfc]; snapCut();
     if (!x.value) delete it.fade; else it.fade = { c: x.value, i: it.fade ? it.fade.i : Math.round(MF / 2) / MF, o: it.fade ? it.fade.o : Math.round(MF / 2) / MF };   // 처음엔 앞뒤 0.5초
     changed(); });
   el.querySelectorAll("input[data-insfi],input[data-insfo]").forEach(x => x.onchange = () => { const k = +(x.dataset.insfi ?? x.dataset.insfo), it = CUT().ins[k]; if (!it.fade) return;
-    snapCut(); it.fade[x.dataset.insfi != null ? "i" : "o"] = Math.max(0, Math.round(+x.value || 0)) / MF; changed(); });
+    snapCut(); it.fade[x.dataset.insfi != null ? "i" : "o"] = Math.max(0, parseLen(x.value, 0)) / MF; changed(); });
   el.querySelectorAll("button[data-insmode]").forEach(b => b.onclick = () => toggleInsMode(+b.dataset.insmode));   // 보고 있던 영상을 빼면 본편으로
   el.querySelectorAll("button[data-insjob]").forEach(b => b.onclick = () => makeInsJob(CUT().ins[+b.dataset.insjob]));
 }
@@ -1756,14 +1824,20 @@ TL.addEventListener("pointerdown", ev => {
   const eg = tlEdgeAt(ev);                             // 막대 끝 잡기 = 기간 바꾸기 (재생 위치는 그대로)
   if (eg) { if (!isSel(eg.id)) selectOnly(eg.id); else sel = idOf(eg.id);
     snapshot(); V.pause(); drag = { type: eg.type, moved: false, cur0: cur }; drawTL(); draw(); updSide(); return; }
-  if (hit != null) { if (!isSel(hit)) selectOnly(hit); else sel = idOf(hit); }   // 막대 클릭 = 선택 + 그 위치로
-  else selectOnly(null);                               // 빈 곳 클릭 = 선택 풀기 + 그 위치로
-  V.pause(); setFrame(f);
+  const ruler = (ev.clientY - r.top) / TZ < 16;        // 맨 위 시간 줄
+  if (hit != null && !ruler) { if (!isSel(hit)) selectOnly(hit); else sel = idOf(hit);   // 막대 클릭 = 선택만 (재생선은 그대로 — 편집 프로그램과 같게)
+    drawTL(); draw(); updSide(); drag = { type: "tlNone" }; return; }
+  if (!ruler) selectOnly(null);                        // 빈 곳 클릭 = 선택 풀기 + 그 위치로
+  V.pause(); setFrame(toLc(snapG(toG(f), tlSpan / r.width, { noHead: true })));
   drag = { type: "tlSeek" };
 });
 let tlAuto = null;                  // 끌다가 타임라인 끝에 닿으면 천천히 밀려 감
 function stopAuto() { clearInterval(tlAuto); tlAuto = null; }
 function applyTL(f) {               // 끄는 중: 재생선·키프레임·블러 끝을 f로 (보는 범위는 함부로 안 옮김)
+  { const pxg = tlSpan / TL.getBoundingClientRect().width;     // 스냅: 편집점·표시·블러 끝·재생선 가까이 가면 착 붙음
+    if (drag.type === "tlSeek" || drag.type === "tlKey") f = toLc(snapG(toG(f), pxg, { noHead: true }));
+    else if (drag.type === "tlStart" || drag.type === "tlEnd") { const [a0, b0] = segRange(sel);
+      f = toLc(snapG(toG(f), pxg, { noHead: true, skip: p => Math.abs(p - toG(drag.type === "tlStart" ? a0 : b0 + 1)) < 0.5 }) ); } }
   f = Math.max(0, Math.min(M.n - 1, Math.round(f)));
   if (drag.type === "tlSeek") { setFrame(f, true, false); return; }
   if (drag.type === "tlKey") {
@@ -1782,7 +1856,7 @@ function applyTL(f) {               // 끄는 중: 재생선·키프레임·블�
 }
 TL.addEventListener("pointermove", ev => {
   if (!drag) { if (M) { const pp = pieceAtG(tlG(ev)); if (pp && pp.kind === "i" && pp.ctx !== CJ) { TL.style.cursor = "grab"; return; } if (cutEdgeAt(ev)) { TL.style.cursor = "col-resize"; return; } const eg = tlEdgeAt(ev); TL.style.cursor = eg ? "ew-resize" : "pointer"; } return; }
-  if (!drag.type.startsWith("tl")) return;
+  if (!drag.type.startsWith("tl") || drag.type === "tlNone") return;
   if (drag.type === "tlIns") { if (Math.abs(ev.clientX - drag.x0) > 4) drag.moved = true; if (drag.moved) insDragMove(tlG(ev) - drag.off); return; }
   if (drag.type === "tlCut") {                       // 빼는 구간 끝 옮기기 (앞뒤 빼는 구간과 겹치지 않게)
     const cs = getCuts(), c = cs[drag.i]; if (!c) return;
@@ -1799,7 +1873,7 @@ TL.addEventListener("pointermove", ev => {
   const r = TL.getBoundingClientRect(), edge = 12;
   const dir = ev.clientX > r.right - edge ? 1 : ev.clientX < r.left + edge ? -1 : 0;
   if (drag.type === "tlSeek") {                       // 재생선 끌기: 합친 결과 위에서 (조각을 넘으면 그 조각으로)
-    if (!switching) { const g = Math.max(tlStart, Math.min(tlStart + tlSpan - 1, tlG(ev))), pp = pieceAtG(g);
+    if (!switching) { const g = Math.max(tlStart, Math.min(tlStart + tlSpan - 1, snapG(tlG(ev), tlSpan / r.width, { noHead: true }))), pp = pieceAtG(g);   // 스냅: 편집점·표시·블러 끝
       if (pp && pp.ctx !== CJ) enterPiece(pp, localIn(pp, g)); else setFrame(toLc(g), true, false); }
     if (!dir) { stopAuto(); return; }
   }
@@ -2068,7 +2142,7 @@ function hideBetweenMarks() {      // M 표시 두 곳 사이만 블러가 안 �
   if (lo != null) hi = ms.find(m => m > lo);
   if (hi == null && lo === cur) { const i = ms.indexOf(lo); if (i > 0) { hi = lo; lo = ms[i - 1]; } }
   if (lo == null || hi == null) { msg("블러 안에 M으로 두 곳을 표시하고, 그 사이에 재생선을 둔 뒤 누르세요", "bad"); return; }
-  const fd = Math.max(0, Math.round(+$("nFadeF").value || 0)), pre = Math.max(1, fd), [a, b] = segRange(sel);
+  const fd = Math.max(0, parseLen($("nFadeF").value, 0)), pre = Math.max(1, fd), [a, b] = segRange(sel);
   snapshot();
   const ed = edOf(sel), at = f => ({ f, ...lookAt(ed, f) });
   const k1 = at(lo - pre), k2 = at(lo), k3 = at(hi), k4 = at(hi + pre);
@@ -2161,66 +2235,60 @@ function toggleFS(w) {
   if (d.fullscreenElement) d.exitFullscreen().catch(() => {});
   else d.documentElement.requestFullscreen().catch(() => {});
 }
-function detach(sx, sy) {
-  if (PW && !PW.closed) { PW.focus(); return; }
+function detach(sx, sy) {               // 영상 화면을 다른 창(다른 모니터)에 크게 — 영상은 이 창에 그대로 두고 그림만 옮겨 그림
+  if (PW && !PW.closed) { PW.focus(); return; }   // (예전처럼 영상 자체를 다른 창으로 옮기면 4K 원본에서 크롬이 죽는 일이 있었음)
   const r = $("stage").getBoundingClientRect();
   const w = Math.max(800, Math.round(r.width)), h = Math.max(450, Math.round(r.height));
   const L = Math.round(sx - w / 2), T = Math.round(sy - 16);
   const pw = window.open("/viewer", "mosaicView_" + JID, `popup,width=${w},height=${h},left=${L},top=${T}`);
   if (!pw) { msg("브라우저가 새 창을 막았어요 — 주소창 오른쪽의 팝업 차단 표시를 눌러 '항상 허용'으로 바꾼 뒤 다시 해 주세요", "bad"); return; }
-  PW = pw;
-  $("tear").style.display = "none"; $("tearPh").style.display = "flex"; tearBtn();
-  const build = () => {                            // 새 창이 다 열리면 영상 화면을 그리로 옮김
+  PW = pw; tearBtn();
+  const build = () => {
     let ok = false;
     try { ok = pw.location.pathname === "/viewer" && pw.document.readyState === "complete"; } catch (e) {}
-    if (pw.closed) { PW = null; $("tear").style.display = ""; $("tearPh").style.display = "none"; tearBtn(); return; }
+    if (pw.closed) { PW = null; tearBtn(); return; }
     if (!ok) return setTimeout(build, 30);
     const d = pw.document;
     d.title = "영상 화면 — " + (M.name || "");
-    const st1 = d.createElement("style"); st1.textContent = [...document.querySelectorAll("style")].map(x => x.textContent).join("\n");
-    const st2 = d.createElement("style");
-    st2.textContent = `html,body{margin:0;height:100%;background:#000;overflow:hidden}
-#stage{border-radius:0;height:100vh}
-#stage video{width:100vw;height:100vh;max-height:none!important}
-#fsBtn{position:fixed;right:10px;top:10px;z-index:5;opacity:.35;font:13px sans-serif;background:#222;color:#eee;border:1px solid #555;border-radius:8px;padding:6px 10px;cursor:pointer}
-#fsBtn:hover{opacity:1}`;
-    d.head.append(st1, st2);
-    const fb = d.createElement("button"); fb.id = "fsBtn"; fb.title = "F 키로도 돼요"; fb.textContent = "전체 화면 (F)";
-    fb.onclick = () => toggleFS(pw);
-    const playing = !V.paused;
-    d.body.append(fb, d.adoptNode($("stage")));
-    V.style.maxHeight = ""; vMaxH = 0;
-    reloadHere(playing);
+    const st = d.createElement("style");
+    st.textContent = `html,body{margin:0;height:100%;background:#000;overflow:hidden}canvas{display:block;width:100vw;height:100vh}
+#fsBtn{position:fixed;right:10px;top:10px;z-index:5;opacity:.35;font:13px sans-serif;background:#222;color:#eee;border:1px solid #555;border-radius:8px;padding:6px 10px;cursor:pointer}#fsBtn:hover{opacity:1}
+#tip{position:fixed;left:10px;bottom:10px;font:12px sans-serif;color:#aaa;opacity:.5}`;
+    d.head.append(st);
+    const cv = d.createElement("canvas"), cx = cv.getContext("2d");
+    const fb = d.createElement("button"); fb.id = "fsBtn"; fb.title = "F 키로도 돼요"; fb.textContent = "전체 화면 (F)"; fb.onclick = () => toggleFS(pw);
+    const tip = d.createElement("div"); tip.id = "tip"; tip.textContent = "보기 전용 창 — 블러 고치기는 원래 창에서 (단축키는 여기서도 돼요)";
+    d.body.append(cv, fb, tip); setTimeout(() => tip.remove(), 6000);
     pw.addEventListener("keydown", onKeyW);
-    pw.addEventListener("resize", () => requestAnimationFrame(fit));
     pw.addEventListener("pagehide", dock);
-    requestAnimationFrame(fit); setTimeout(fit, 120); setTimeout(fit, 500);
+    const loop = () => {
+      if (pw.closed || PW !== pw) return;
+      try {
+        const dpr = pw.devicePixelRatio || 1, cw = Math.round(pw.innerWidth * dpr), ch = Math.round(pw.innerHeight * dpr);
+        if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; }
+        cx.fillStyle = "#000"; cx.fillRect(0, 0, cw, ch);
+        if (M && V.readyState >= 2) {
+          const s2 = Math.min(cw / M.W, ch / M.H), dw = M.W * s2, dh = M.H * s2, dx = (cw - dw) / 2, dy = (ch - dh) / 2;
+          cx.drawImage(V, dx, dy, dw, dh);
+          const { s, ox, oy } = view();
+          if (OV.width && OV.height && s > 0) cx.drawImage(OV, ox, oy, M.W * s, M.H * s, dx, dy, dw, dh);   // 블러·테두리·디졸브·페이드 그림
+        }
+      } catch (e) {}
+      pw.requestAnimationFrame(loop);
+    };
+    pw.requestAnimationFrame(loop);
   };
   build();
   try {                                            // 다른 모니터에 바로 놓으려면 크롬 '창 관리' 허용이 필요 (처음 한 번 물어봄)
     if (window.getScreenDetails) getScreenDetails().then(() => { try { pw.moveTo(L, T); } catch (e) {} }).catch(() => {});
   } catch (e) {}
 }
-function tearBtn() { const on = !!(PW && !PW.closed); $("bTear").textContent = on ? "⧉ 영상 다시 붙이기" : "🗗 영상 따로 띄우기"; $("bTear").classList.toggle("on", on); }
-function reloadHere(playing) {       // 영상 화면을 다른 창으로 옮기면 브라우저가 영상을 처음부터 다시 불러옴 → 보던 프레임·재생 상태로 되돌림
-  const f = cur;
-  V.addEventListener("loadeddata", () => { setFrame(f); if (playing) V.play().catch(() => {}); fit(); }, { once: true });
-  const src = V.getAttribute("src");
-  if (src) V.src = new URL(src, location.href).href;   // 새 창 주소 기준이 아니라 원래 주소 기준으로
-  V.load();
-}
-function dock() {
+function tearBtn() { const on = !!(PW && !PW.closed); $("bTear").textContent = on ? "⧉ 따로 띄운 창 닫기" : "🗗 영상 따로 띄우기"; $("bTear").classList.toggle("on", on); }
+function dock() {                       // 따로 띄운 창 닫기
   if (!PW) return;
   const pw = PW; PW = null;
-  const st = pw.document.getElementById("stage");
-  if (st) {
-    const playing = !V.paused;
-    $("tearPh").before(document.adoptNode(st));
-    reloadHere(playing);
-  }
-  $("tear").style.display = ""; $("tearPh").style.display = "none"; tearBtn();
   try { if (!pw.closed) pw.close(); } catch (e) {}
-  vMaxH = 0; requestAnimationFrame(fit);
+  tearBtn();
 }
 {
   const T = $("tear"); let td = null;
@@ -2316,6 +2384,7 @@ function onKey(ev) {
       SCRUB.play(CJ, (Math.min(a, cur) + 0.5) / M.fps, (Math.max(a, cur) + 0.5) / M.fps, V.volume);
     }
   }
+  else if (k === "ArrowUp" || k === "ArrowDown") { ev.preventDefault(); jumpEdit(k === "ArrowUp" ? -1 : 1); }
   else if (k === "Home") { ev.preventDefault(); goEdge("start"); }
   else if (k === "End") { ev.preventDefault(); goEdge("end"); }
   else if (K === "w" && selIns != null && !ev.ctrlKey && !ev.metaKey) { ev.preventDefault(); toggleInsMode(selIns); }
@@ -2324,6 +2393,9 @@ function onKey(ev) {
   else if ((ev.ctrlKey || ev.metaKey) && ((K === "z" && ev.shiftKey) || K === "y")) { ev.preventDefault(); redo(); }
   else if ((ev.ctrlKey || ev.metaKey) && K === "z") { ev.preventDefault(); undo(); }
   else if ((ev.ctrlKey || ev.metaKey) && K === "k") { ev.preventDefault(); openCmd(); }
+  else if ((ev.ctrlKey || ev.metaKey) && K === "s" && ev.shiftKey) { ev.preventDefault(); $("bWf").click(); }
+  else if ((ev.ctrlKey || ev.metaKey) && K === "s") { ev.preventDefault(); flushSave().then(() => msg("저장했어요", "ok")); }
+  else if ((ev.ctrlKey || ev.metaKey) && K === "x" && !ev.shiftKey) { ev.preventDefault(); cutKeys(); }
   else if ((ev.ctrlKey || ev.metaKey) && K === "c" && !ev.shiftKey) { ev.preventDefault(); copyKeys(); }
   else if ((ev.ctrlKey || ev.metaKey) && K === "v" && !ev.shiftKey) { ev.preventDefault(); pasteKeys(); }
   else if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
@@ -2331,7 +2403,7 @@ function onKey(ev) {
   else if (K === "i") lkeyHere();
   else if (K === "m") toggleMark();
   else if (k === "3" && !ev.ctrlKey && !ev.metaKey && !ev.altKey) { ev.preventDefault(); addNote(); }
-  else if (K === "x") cutKey();
+  else if (K === "c" || K === "x") cutKey();                 // C = 자르기(프리미어와 같게) · X도 그대로 됨
   else if (K === "l") togglePin();
   else if (K === "j") jumpMark(1);
   else if (K === "h") jumpMark(-1);
@@ -2341,7 +2413,8 @@ function onKey(ev) {
   else if (k === "]" || k === "}") setEdge("end");
   else if (K === "a") { const es = ellsAt(cur); selectOnly(null); es.forEach(e => addSel(e.sid)); if (es.length) sel = idOf(es[es.length - 1].sid);
     msg(es.length ? `지금 화면의 블러 ${selSet.size}개를 골랐어요` : "지금 화면에 블러가 없어요", es.length ? "ok" : "bad"); drawTL(); draw(); updSide(); }
-  else if (K === "g") mergeSel();
+  else if (K === "g" && ev.shiftKey) mergeSel();
+  else if (K === "g") gainDialog();
   else if (k === "=" || k === "+" || k === "-" || k === "_") {   // + / - : 고른 블러를 지금 프레임에서 5%씩 크게/작게
     const ids = selIds().filter(alive).filter(id => ellsAt(cur).some(e => String(e.sid) === String(id)));
     if (!ids.length) { msg("크기를 바꿀 블러를 먼저 고르세요 (지금 화면에 있는 블러)", "bad"); return; }
@@ -2350,8 +2423,10 @@ function onKey(ev) {
     for (const id of ids) { const o = curOff(id, cur); setKey(id, cur, { scale: Math.min(4, Math.max(0.1, o.scale * r)) }); }
     changed(); msg(`크기 ${Math.round(curOff(sel, cur).scale * 100)}%`, "ok");
   }
+  else if (K === "s" && ev.shiftKey) setSnap(!SNAP);
   else if (K === "s") setMute(!V.muted);
-  else if (K === "v" || K === "b") {               // 재생 속도: V 느리게 · B 빠르게
+  else if (K === "v" && !ev.shiftKey) { setTool(null); msg("선택 도구 (그리기 꺼짐)"); }
+  else if (K === "v" || K === "b") {               // 재생 속도: Shift+V 느리게 · B 빠르게
     const sp = $("speed"), i = Math.max(0, Math.min(sp.options.length - 1, sp.selectedIndex + (K === "b" ? 1 : -1)));
     sp.selectedIndex = i; V.playbackRate = +sp.value; msg(`재생 속도 ${sp.options[i].text}`); }
   else if (K === "n") setTool(tool === "draw" ? null : "draw");
@@ -2373,22 +2448,171 @@ function jumpKey(dir) {              // 고른 블러 안에서 이전 / 다음 
   V.pause(); setFrame(f);
   msg(`키프레임 ${ks.indexOf(f) + 1}/${ks.length}`, "ok");
 }
+function cutKeys() {                 // Ctrl+X: 키 잘라내기 = 복사 + 지우기
+  if (sel == null) { msg("키를 잘라낼 블러를 먼저 고르세요", "bad"); return; }
+  copyKeys(); ksSync(); if (KSEL.size) delSelKeys(); else delKeysHere();
+}
+function editPoints() {              // 편집점 = 붙는 자리(뺀 자리·끼워 넣은 영상 앞뒤) + 맨 앞·맨 끝 (합친 결과 위치)
+  const ps = [0, GN - 1];
+  for (let i = 1; i < PIECES.length; i++) ps.push(Math.round(PIECES[i].g0 + (PIECES[i].ov || 0)));
+  return [...new Set(ps)].sort((a, b) => a - b);
+}
+function jumpEdit(dir) {             // ↑ ↓: 이전 / 다음 편집점으로
+  const g = Math.round(toG(cur)), ps = editPoints();
+  const t = dir > 0 ? ps.find(x => x > g) : [...ps].reverse().find(x => x < g);
+  if (t == null) { msg(dir > 0 ? "다음 편집점이 없어요 (마지막이에요)" : "이전 편집점이 없어요 (처음이에요)", "bad"); return; }
+  V.pause(); goG(Math.min(GN - 1e-6, t)); msg(`편집점 ${tcOf(t)}`);
+}
+// ---------- 스냅: 끌 때 재생선·편집점·표시(M)·블러 시작/끝 가까이(8칸) 가면 착 붙음 (기본 켜짐, Shift+S) ----------
+let SNAP = (() => { try { return localStorage.getItem("mosaicSnap") !== "0"; } catch (e) { return true; } })();
+function setSnap(on) { SNAP = !!on; try { localStorage.setItem("mosaicSnap", SNAP ? "1" : "0"); } catch (e) {}
+  const b = $("bSnap"); if (b) { b.classList.toggle("on", SNAP); b.textContent = SNAP ? "🧲 스냅 켜짐" : "🧲 스냅 꺼짐"; }
+  msg(SNAP ? "스냅 켜짐 (Shift+S)" : "스냅 꺼짐 (Shift+S)"); }
+function snapPts(opt = {}) {         // 붙을 자리들 (합친 결과 위치)
+  const ps = [];
+  if (!opt.noHead) ps.push(toG(cur));
+  for (const q of PIECES) ps.push(q.g0, q.g1);
+  (ED.marks || []).forEach(m => ps.push(toG(m)));
+  if (!opt.noBars) for (const [, a, b] of allBars()) ps.push(toG(a), toG(b + 1));
+  return ps;
+}
+function snapG(g, pxg, opt = {}) {   // g 가까이(8칸 안)에 붙을 자리가 있으면 거기로. pxg = 화면 1칸이 몇 프레임인지
+  if (!SNAP || !(pxg > 0)) return g;
+  let best = g, bd = 8 * pxg;
+  for (const p of snapPts(opt)) { if (opt.skip && opt.skip(p)) continue; const d = Math.abs(p - g); if (d < bd) { bd = d; best = p; } }
+  return best;
+}
+// ---------- G: 오디오 크기 숫자로 (dB) — 고른 볼륨 점 · 없으면 M 두 곳 사이 · 없으면 재생선이 있는 클립 전체 ----------
+const db2p = db => Math.max(0, Math.min(200, Math.round(100 * Math.pow(10, db / 20))));
+const p2db = p => p <= 0 ? -Infinity : 20 * Math.log10(p / 100);
+function gainDialog() {
+  if (!M) return;
+  closePop(); if ($("gainBack")) return;
+  const vk = volKeys(), pt = audSel >= 0 ? vk[audSel] : null, mp = pt ? null : markPair();
+  let s0, s1, what;
+  if (pt) what = `고른 볼륨 점 (${tcOf(pt.s * MF)})`;
+  else if (mp) { s0 = toG(mp[0]) / MF; s1 = (toG(mp[1]) + 1) / MF; what = `M 사이 ${tcOf(toG(mp[0]))} ~ ${tcOf(toG(mp[1]))}`; }
+  else { const q = pieceAtG(toG(cur)); if (!q) return; s0 = q.g0 / MF; s1 = q.g1 / MF; what = `지금 클립 (${q.kind === "m" ? "본편" : esc(q.it.name)}) ${tcOf(q.g0)} ~ ${tcOf(q.g1)}`; }
+  const curDb = p2db(pt ? pt.v : volAt(toG(cur) / MF)), f1 = v => !isFinite(v) ? "-∞" : (v > 0 ? "+" : "") + v.toFixed(1);
+  const back = document.createElement("div"); back.id = "gainBack";
+  back.innerHTML = `<div id="gainBox"><div class="gh">오디오 크기 (G)</div><div class="muted" style="font-size:12px;margin-bottom:8px">적용할 곳: ${what}<br>지금 크기: ${f1(curDb)} dB (${pt ? pt.v : Math.round(volAt(toG(cur) / MF))}%)</div>
+    <label class="gr"><input type="radio" name="gm" value="set" checked> 이 값으로 맞추기 <input type="number" id="gSet" step="0.5" min="-60" max="6" value="${isFinite(curDb) ? curDb.toFixed(1) : -60}"> dB</label>
+    <label class="gr"><input type="radio" name="gm" value="adj"> 지금보다 올리기·내리기 <input type="number" id="gAdj" step="0.5" min="-60" max="6" value="0"> dB</label>
+    <div class="muted" style="font-size:12px;margin:6px 0">0 dB = 원래 크기(100%) · +6 dB = 2배(200%, 최대) · -6 dB = 절반 · -60 dB 이하 = 안 들림</div>
+    <div class="row" style="justify-content:flex-end"><button id="gNo">취소 (Esc)</button><button id="gOk" class="main">확인 (Enter)</button></div></div>`;
+  document.body.appendChild(back);
+  const close = () => back.remove();
+  const ok = () => {
+    const m = back.querySelector('input[name=gm]:checked').value, val = +(m === "set" ? $("gSet").value : $("gAdj").value) || 0;
+    const fn = v => m === "set" ? (val <= -60 ? 0 : db2p(val)) : (v <= 0 ? 0 : db2p(p2db(v) + val));
+    snapCut();
+    if (pt) pt.v = fn(pt.v);
+    else {                                   // 구간 밖은 그대로 두고 구간 안만 바꿈 (경계에 점을 찍어 둠)
+      const e = 1 / MF, at = sec => volKeys().find(k => Math.abs(k.s - sec) < e / 2);
+      const keep = [[s0 - e, volAt(s0 - e)], [s1 + e, volAt(s1 + e)]], inn = [[s0, volAt(s0)], [s1, volAt(s1)]];
+      for (const [t, v] of [...keep, ...inn]) if (t >= 0 && t <= GN / MF && !at(t)) volKeys().push({ s: +t.toFixed(4), v: Math.round(v) });
+      for (const k of volKeys()) if (k.s >= s0 - 1e-6 && k.s <= s1 + 1e-6) k.v = fn(k.v);
+    }
+    changed(); drawAud(); close(); msg(`오디오 크기를 바꿨어요 — ${what} (되돌리기: Ctrl+Z)`, "ok");
+  };
+  $("gOk").onclick = ok; $("gNo").onclick = close;
+  back.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); else if (e.key === "Enter") { e.preventDefault(); ok(); } });
+  back.addEventListener("pointerdown", e => { if (e.target === back) close(); });
+  ["gSet", "gAdj"].forEach(id => $(id).addEventListener("focus", () => { back.querySelector(`input[value=${id === "gSet" ? "set" : "adj"}]`).checked = true; }));
+  setTimeout(() => { $("gSet").focus(); $("gSet").select(); }, 30);
+}
+// ---------- 기능 설명서: 기능 이름 / 무엇인지 / 하는 법 ----------
+const HELP = [
+  ["재생·이동", [
+    ["재생 / 멈춤", "영상을 재생하거나 멈춰요.", "<kbd>Space</kbd>"],
+    ["1프레임 · 1초 이동", "옮긴 만큼 소리가 짧게 들려요.", "<kbd>←</kbd> <kbd>→</kbd> · <kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd>"],
+    ["이전 · 다음 편집점", "붙는 자리(뺀 자리·끼워 넣은 영상 앞뒤)와 처음·끝 사이를 오가요.", "<kbd>↑</kbd> <kbd>↓</kbd> · 재생 줄의 [↑ 이전 컷] [↓ 다음 컷]"],
+    ["타임코드로 이동", "00:00:00:00 (29.97 논드롭)을 쳐서 그 장면으로.", "<kbd>T</kbd> → 타임코드 입력"],
+    ["재생 속도", "느리게 / 빠르게.", "<kbd>Shift</kbd>+<kbd>V</kbd> · <kbd>B</kbd> · 속도 칸"],
+    ["소리 켜기 / 끄기", "미리보기 소리만 끄고 켜요 (저장되는 소리와 상관없음).", "<kbd>S</kbd>"],
+    ["재생선 옮기기", "시간 줄·타임라인 빈 곳·전체 보기 줄을 누르면 그 위치로. 블러 막대·트랙 영상·소리 줄을 누르면 고르기만 하고 재생선은 그대로예요.", "누르기 · 누른 채 끌기"],
+  ]],
+  ["타임라인", [
+    ["스냅", "끌 때 재생선·편집점·표시(M)·블러 시작/끝 가까이 가면 착 붙어요. 기본 켜짐.", "<kbd>Shift</kbd>+<kbd>S</kbd> · [🧲 스냅]"],
+    ["넓히기 / 좁히기 · 좌우 이동", "타임라인 보는 범위를 바꿔요.", "<kbd>Ctrl</kbd>+휠 · <kbd>Shift</kbd>+휠 · [＋][－]"],
+    ["작업바 크기", "아래 타임라인 전체 크기 (이 PC에 기억).", "[작업바 100~200%]"],
+    ["표시 (마커)", "지금 위치에 빨간 표시. 구간 기능(페이드·소리·블러 안 보이게·구간 내보내기)은 표시 두 곳 사이에 적용돼요.", "<kbd>M</kbd> 표시/지우기 · <kbd>J</kbd> 다음 · <kbd>H</kbd> 이전"],
+    ["의견 (국장·검수)", "지금 위치(타임코드)에 의견. 작업 파일로 같이 넘어가요.", "<kbd>3</kbd> · 오른쪽 '의견' 칸"],
+  ]],
+  ["컷 편집", [
+    ["빼기 (자르기)", "누른 곳부터 한 번 더 누른 곳까지 결과 영상에서 빼요.", "<kbd>C</kbd> (또는 <kbd>X</kbd>) 시작 → 한 번 더 = 끝"],
+    ["원본 길이 복원", "트랙의 영상 막대 끝을 안쪽으로 끌면 잘라 내고, 바깥쪽으로 끌면 원래 길이까지 되살아나요.", "트랙 막대 양 끝 끌기"],
+    ["영상 끼워 넣기", "오프닝·클로징·중간 영상을 넣어요.", "[＋ 영상 끼워 넣기] 또는 영상 파일을 트랙에 끌어다 놓기 · <kbd>W</kbd> 끼워 넣기↔덮어쓰기 · <kbd>Del</kbd> 빼기"],
+    ["디졸브 (영상 + 소리)", "붙는 자리에서 앞 장면이 사라지며 뒤 장면이 겹쳐 나타나요. 소리도 같이 겹쳐요(오디오 디졸브).", "길이 칸(00:00:00:15) → [⧓ 가까운 붙는 자리에]"],
+    ["디졸브 길이 바꾸기 · 디졸브만 지우기", "클립은 그대로 두고 디졸브만 바꾸거나 지워요.", "타임라인 X 띠 더블클릭/오른쪽 클릭 · 아래 목록의 [길이] [✕]"],
+    ["검정 · 흰색으로 사라지기 / 나타나기", "표시 두 곳 사이에서 화면이 서서히 검정(흰색)으로. 끼워 넣은 영상은 목록에서 앞·뒤 길이를 정해요.", "색 고르기 → 표시(M) 두 곳 → [◐ 사라지기] [◑ 나타나기]"],
+    ["볼륨 서서히 작게 · 크게 · 안 들리게", "표시 두 곳 사이 소리를 서서히 바꿔요.", "표시(M) 두 곳 → [🔉] [🔊] [🔇]"],
+    ["길이 입력", "길이는 모두 00:00:00:00. 숫자만 치면 15 = 15프레임, 115 = 1초 15프레임, 1:00 = 1초.", "길이 칸에 입력"],
+  ]],
+  ["소리 줄 (오디오)", [
+    ["파형", "실제 소리 크기(0.01초 단위, dB)를 아래 기준선에서 위로 그려요. 말 시작·끝과 무음이 보여요.", "타임라인 아래 '소리 줄'"],
+    ["볼륨 점", "주황 선 위를 누르면 점, 끌면 크게/작게(0~200%). 점과 점 사이는 서서히 바뀌어요.", "누르기·끌기 · 점 오른쪽 클릭 = 지우기 · 점 더블클릭 = 100%"],
+    ["오디오 크기 숫자로", "고른 점 · 표시 두 곳 사이 · (없으면) 지금 클립 전체의 크기를 dB로 맞추거나 올리고 내려요.", "<kbd>G</kbd> → '이 값으로 맞추기' 또는 '지금보다 올리기·내리기'"],
+  ]],
+  ["블러 고르기·모양", [
+    ["고르기", "화면이나 타임라인의 블러를 눌러 골라요.", "클릭 · <kbd>Shift</kbd>/<kbd>Ctrl</kbd>+클릭 여러 개 · <kbd>A</kbd> 지금 화면 모두 · <kbd>Ctrl</kbd>+<kbd>A</kbd> 전체 · <kbd>Esc</kbd> 풀기"],
+    ["선택 도구", "새 블러 그리기를 끄고 고르기로 돌아와요.", "<kbd>V</kbd>"],
+    ["새 블러", "타원 / 네모 블러를 그려요.", "<kbd>N</kbd> · <kbd>R</kbd>"],
+    ["위치·크기·회전", "안쪽 끌기 = 이동 · 점 끌기 = 그 방향으로 늘이기 · Shift+끌기 = 같은 비율 · Ctrl+끌기 = 회전.", "<kbd>+</kbd> <kbd>-</kbd> 5% · <kbd>Q</kbd> <kbd>E</kbd> 5도 · 오른쪽 칸 숫자 입력"],
+    ["위치 고정", "지금 프레임부터 구간 끝까지 가운데를 이 자리에.", "<kbd>L</kbd>"],
+    ["합치기 · 삭제", "고른 블러를 하나로 / 지우기.", "<kbd>Shift</kbd>+<kbd>G</kbd> · <kbd>Del</kbd>"],
+  ]],
+  ["블러 농도·키프레임", [
+    ["흐림 세기 · 가장자리 번짐(페더) · 보이는 정도(투명도)", "블러를 고르면 오른쪽 '◇ 농도' 칸. 숫자로도 넣어요. 바꾸면 지금 프레임에 ◇ 키가 찍혀요.", "칸 입력 · <kbd>Ctrl</kbd>+휠 흐림 · <kbd>Shift</kbd>+휠 번짐"],
+    ["움직임 키 ◆ / 농도 키 ◇", "키와 키 사이는 서서히 이어져요. 키가 하나면 구간 전체가 그 값.", "<kbd>I</kbd> ◇ 찍기 · <kbd>K</kbd> 이 프레임 키 지우기 · <kbd>Shift</kbd>+<kbd>,</kbd> <kbd>.</kbd> 이전/다음 키"],
+    ["키 복사 · 잘라내기 · 붙여넣기", "고른 키(없으면 지금 프레임)를 다른 프레임·다른 블러로.", "<kbd>Ctrl</kbd>+<kbd>C</kbd> · <kbd>Ctrl</kbd>+<kbd>X</kbd> · <kbd>Ctrl</kbd>+<kbd>V</kbd>"],
+    ["구간 시작·끝", "블러가 나오는 기간.", "<kbd>[</kbd> <kbd>]</kbd> 재생선으로 · 막대 끝 끌기 · <kbd>Home</kbd> <kbd>End</kbd> · <kbd>,</kbd> <kbd>.</kbd> 이전/다음 블러"],
+    ["표시(M) 사이 안 보이게", "두 표시 사이만 블러가 안 보여요(앞뒤 서서히, 길이 지정).", "표시(M) 두 곳 → [표시(M) 사이 안 보이게]"],
+    ["블러 앞뒤 페이드", "블러는 저절로 서서히 나타나거나 사라지지 않아요. 필요하면 보이는 정도(투명도) 키로 직접 만들어요.", "◇ 키 두 개 + 보이는 정도"],
+  ]],
+  ["저장·보기", [
+    ["저장", "고친 내용을 저장해요(고칠 때마다 저절로도 저장돼요).", "<kbd>Ctrl</kbd>+<kbd>S</kbd>"],
+    ["작업 파일 저장", "작업 이름·내 이름·역할로 방송본부 규칙 이름을 붙여 NAS 등에 저장.", "<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> · 파일 메뉴"],
+    ["수정본 만들기", "블러·컷 편집을 다 넣어 납품 형식 MXF로 저장.", "[수정본 만들기]"],
+    ["구간만 내보내기 (인·아웃)", "표시(M) 두 곳 사이만 납품 형식 MXF로 따로 저장. 타임코드는 그 구간 시작 자리 그대로.", "표시(M) 두 곳 → 그 사이에 재생선 → [M 사이만 내보내기]"],
+    ["영상 따로 띄우기", "영상 화면을 다른 창(다른 모니터)에 크게 보여 줘요. 보기 전용이고 고치기는 원래 창에서 해요.", "[🗗 영상 따로 띄우기] · 그 창에서 <kbd>F</kbd> 전체 화면"],
+    ["되돌리기 · 다시 실행", "", "<kbd>Ctrl</kbd>+<kbd>Z</kbd> · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>"],
+    ["기능 찾기", "기능 이름 일부를 쳐서 바로 실행.", "<kbd>Ctrl</kbd>+<kbd>K</kbd>"],
+    ["단축키 바꾸기", "PC마다 내 키로. 다른 기능 키와 겹치면 그쪽은 자동으로 꺼지고 알려 줘요. [모두 기본값]으로 초기화.", "오른쪽 '단축키' 칸 → [⌨ 단축키 설정]"],
+  ]],
+];
+function helpOpen() {
+  closePop(); if ($("helpBack")) return;
+  const back = document.createElement("div"); back.id = "helpBack";
+  back.innerHTML = `<div id="helpBox"><div class="row" style="justify-content:space-between;margin:0"><b style="font-size:17px">📖 기능 설명서</b><button id="helpX">닫기 (Esc)</button></div>
+    <div class="muted" style="font-size:12px">단축키는 기본 키예요. 바꾼 키는 '단축키 설정'에서 보여요.</div>`
+    + HELP.map(([t, rows]) => `<h3>${t}</h3><table><tr><th>기능</th><th>무엇인지</th><th>하는 법</th></tr>${rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join("")}</table>`).join("") + `</div>`;
+  document.body.appendChild(back);
+  const close = () => back.remove();
+  $("helpX").onclick = close;
+  back.addEventListener("pointerdown", e => { if (e.target === back) close(); });
+  back.tabIndex = -1; back.focus();
+  back.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
+}
 function onKeyW(ev) { if (!onKeyW.w) onKeyW.w = KEYMAP.wrap(onKey); return onKeyW.w(ev); }   // 작업자가 바꾼 단축키 적용
 document.addEventListener("keydown", onKeyW);
 KEYMAP.init("review", [
   ["play", "재생 / 멈춤", "Space"], ["fprev", "1프레임 뒤로", "ArrowLeft"], ["fnext", "1프레임 앞으로", "ArrowRight"],
   ["sprev", "1초 뒤로", "Shift+ArrowLeft"], ["snext", "1초 앞으로", "Shift+ArrowRight"],
-  ["mute", "소리 켜기 / 끄기", "S"], ["slower", "재생 느리게", "V"], ["faster", "재생 빠르게", "B"],
+  ["mute", "소리 켜기 / 끄기", "S"], ["slower", "재생 느리게", "Shift+V"], ["faster", "재생 빠르게", "B"],
+  ["prevedit", "이전 편집점(붙는 자리)으로", "ArrowUp"], ["nextedit", "다음 편집점(붙는 자리)으로", "ArrowDown"], ["snap", "스냅 켜기 / 끄기", "Shift+S"],
+  ["selecttool", "선택 도구 (그리기 끄기)", "V"], ["gain", "오디오 크기 숫자로 (dB)", "G"],
+  ["ksave", "저장", "Ctrl+S"], ["ksaveas", "작업 파일로 저장 (다른 이름으로)", "Ctrl+Shift+S"], ["cutkey", "키 잘라내기", "Ctrl+X"],
   ["prevblur", "이전 블러로", ","], ["nextblur", "다음 블러로", "."],
   ["prevkey", "이전 키프레임으로 (고른 블러)", "Shift+,"], ["nextkey", "다음 키프레임으로 (고른 블러)", "Shift+."],
   ["gohome", "블러 처음으로", "Home"], ["goend", "블러 끝으로", "End"],
   ["setstart", "시작을 재생선으로", "["], ["setend", "끝을 재생선으로", "]"],
   ["selscreen", "지금 화면의 블러 모두 선택", "A"], ["selall", "영상 전체 블러 고르기", "Ctrl+A"], ["esc", "선택 풀기", "Escape"],
-  ["del", "삭제", "Delete"], ["merge", "고른 블러 합치기", "G"], ["draw", "새 블러 그리기", "N"], ["rect", "새 네모 블러 그리기", "R"], ["gototc", "타임코드로 찾아가기", "T"],
+  ["del", "삭제", "Delete"], ["merge", "고른 블러 합치기", "Shift+G"], ["draw", "새 블러 그리기", "N"], ["rect", "새 네모 블러 그리기", "R"], ["gototc", "타임코드로 찾아가기", "T"],
   ["pin", "위치 고정 / 풀기", "L"], ["bigger", "5% 크게", "="], ["smaller", "5% 작게", "-"],
   ["rotl", "5도 회전 (왼쪽)", "Q"], ["rotr", "5도 회전 (오른쪽)", "E"], ["keydel", "지금 프레임 키 지우기 (◆◇ 모두)", "K"], ["lkey", "농도 키 ◇ 찍기", "I"],
   ["mark", "지금 위치 표시 / 지우기", "M"], ["nextmark", "다음 표시로", "J"], ["prevmark", "이전 표시로", "H"], ["note", "지금 위치에 의견", "3"],
-  ["cut", "빼기 시작 / 끝", "X"], ["insmode", "끼워 넣기 ↔ 덮어쓰기", "W"],
+  ["cut", "빼기 시작 / 끝 (자르기)", "C"], ["insmode", "끼워 넣기 ↔ 덮어쓰기", "W"],
   ["outline", "테두리 보기", "O"], ["preview", "미리보기", "P"], ["undo", "되돌리기", "Ctrl+Z"], ["redo", "되돌리기 취소 (다시 실행)", "Ctrl+Shift+Z"], ["cmd", "기능 찾기", "Ctrl+K"], ["copykey", "키 복사", "Ctrl+C"], ["pastekey", "키 붙여넣기", "Ctrl+V"], ["fs", "전체화면 (영상 창 분리했을 때)", "F"],
 ].map(([id, label, def]) => ({ id, label, def })));
 $("bKeys").onclick = () => KEYMAP.open();
@@ -2453,6 +2677,9 @@ $("bGen").onclick = () => {
   }).catch(e => { msg("시작 못 했어요: " + e, "bad"); $("bGen").disabled = false; });
 };
 $("bDis").onclick = addDissolve;
+$("bHelp").onclick = () => helpOpen();
+$("bSnap").onclick = () => setSnap(!SNAP); setSnap(SNAP); msg("");
+$("bPrevEd").onclick = () => jumpEdit(-1); $("bNextEd").onclick = () => jumpEdit(1);
 // ---------- 소리 줄: 음파 + 볼륨 선 (수정본에 반영, 점 사이는 서서히) ----------
 const AUD = $("aud"), actx = AUD.getContext("2d"), AUDH = 58;
 const WAVES = {};                            // 작업별 음파 (0.05초마다 0~100)
@@ -2483,9 +2710,16 @@ function drawAud() {
     const jid = p.ctx === MAIN ? MAIN : p.ready ? p.ctx : null;
     if (!jid) { if (x % 6 < 2) actx.fillRect(x, h / 2 - 1, 1, 2); continue; }   // 블러 작업 전 끼워 넣은 영상: 음파 없음
     const W_ = waveOf(jid); if (!W_) continue;
-    const sec = (p.la + (g - p.g0) * p.fps / MF) / p.fps, a = (W_.v[Math.floor(sec / W_.hop)] || 0) / 100;
-    const vk = volAt(g / MF) / 100, hh = Math.min(h - 6, a * (h - 8) * Math.min(1.5, vk));
-    actx.fillStyle = vk < 0.02 ? "#374151" : "#7dd3fc"; actx.fillRect(x, (h - hh) / 2, 1, Math.max(1, hh)); }
+    const sec = (p.la + (g - p.g0) * p.fps / MF) / p.fps, vk = volAt(g / MF) / 100;
+    let a;
+    if (W_.pk) {                                               // 실제 소리 크기 (0.01초 단위 최댓값, dB): 이 한 칸에 들어가는 구간의 가장 큰 값
+      const s1 = sec + tlSpan / w / MF * p.fps / p.fps, i0 = Math.floor(sec / W_.phop), i1 = Math.max(i0, Math.floor(s1 / W_.phop));
+      let mx = 0; for (let i = i0; i <= i1 && i < W_.pk.length; i++) if (W_.pk[i] > mx) mx = W_.pk[i];
+      a = mx / 100; if (vk > 0 && a > 0) a = Math.max(0, Math.min(1, a + 20 * Math.log10(vk) / 60)); else if (vk <= 0) a = 0;   // 볼륨 선만큼 반영
+    } else a = Math.min(1, (W_.v[Math.floor(sec / W_.hop)] || 0) / 100 * Math.min(1.5, vk));
+    const hh = Math.max(1, a * (h - 6));                       // 아래 기준선에서 위로 (편집 프로그램과 같은 모양)
+    actx.fillStyle = vk < 0.02 ? "#374151" : "#7dd3fc"; actx.fillRect(x, h - 2 - hh, 1, hh); }
+  actx.fillStyle = "rgba(255,255,255,.18)"; actx.fillRect(0, h - 2, w, 1);   // 기준선
   actx.strokeStyle = "rgba(255,255,255,.12)"; actx.beginPath(); actx.moveTo(0, volY(100)); actx.lineTo(w, volY(100)); actx.stroke();
   const ks = volKeys().map((k, i) => ({ ...k, i })).sort((a, b) => a.s - b.s);
   actx.strokeStyle = "#fb923c"; actx.lineWidth = 2; actx.beginPath();    // 볼륨 선
@@ -2510,13 +2744,14 @@ AUD.addEventListener("pointerdown", ev => {
   if (hi >= 0) { snapCut(); audSel = hi; audDrag = { k: volKeys()[hi], moved: false }; drawAud(); return; }
   if (Math.abs(volY(volAt(g / MF)) - y) <= 7) {               // 선 위를 누름 → 그 자리에 점 (지금 높이 그대로) → 끌면 바뀜
     snapCut(); const k = { s: +(g / MF).toFixed(4), v: Math.round(volAt(g / MF)) }; volKeys().push(k); audSel = volKeys().length - 1; audDrag = { k, moved: true }; changed(); return; }
-  audSel = -1; audDrag = { seek: true }; V.pause(); goG(Math.max(0, Math.min(GN - 1e-6, g)));
+  audSel = -1; audDrag = null; drawAud();                  // 빈 곳 클릭 = 점 고르기 풀기 (재생선은 그대로)
 });
 AUD.addEventListener("pointermove", ev => {
   if (!audDrag) { AUD.style.cursor = audHit(ev) >= 0 ? "grab" : Math.abs(volY(volAt(audPos(ev).g / MF)) - audPos(ev).y) <= 7 ? "copy" : "pointer"; return; }
   const { g, y } = audPos(ev);
   if (audDrag.seek) { goG(Math.max(0, Math.min(GN - 1e-6, g))); return; }
-  audDrag.k.s = +(Math.max(0, Math.min(GN, g)) / MF).toFixed(4); audDrag.k.v = yVol(y); audDrag.moved = true; drawAud(); drawTL();
+  const gS = snapG(g, tlSpan / AUD.getBoundingClientRect().width, { noBars: true });
+  audDrag.k.s = +(Math.max(0, Math.min(GN, gS)) / MF).toFixed(4); audDrag.k.v = yVol(y); audDrag.moved = true; drawAud(); drawTL();
 });
 AUD.addEventListener("pointerup", () => { const d = audDrag; audDrag = null; if (!d) return; if (d.k) { if (d.moved) changed(); else unsnap(); drawAud(); } });
 AUD.addEventListener("contextmenu", ev => { ev.preventDefault(); const hi = audHit(ev); if (hi < 0) return; snapCut(); volKeys().splice(hi, 1); audSel = -1; changed(); msg("볼륨 점을 지웠어요", "ok"); });
@@ -2565,7 +2800,11 @@ const ACT = {                       // [이름, 실행, 단축키 id(보여 주�
   resetBlur: ["이 블러 원래대로", () => $("bReset").click()],
   copykey: ["키 복사 (고른 키 · 없으면 지금 프레임)", copyKeys, "copykey"], pastekey: ["키 붙여넣기 (지금 프레임부터)", pasteKeys, "pastekey"],
   delSelKeys: ["고른 키 지우기", delSelKeys], delMarkKeys: ["표시(M) 사이 키 모두 지우기", delKeysInMarks], delSelAllKeys: ["고른 블러들의 키 모두 지우기", delKeysOfSel],
-  dissolve: ["디졸브: 가까운 붙는 자리에 걸기", addDissolve],
+  dissolve: ["디졸브: 가까운 붙는 자리에 걸기", addDissolve], disDel: ["디졸브: 가까운 붙는 자리의 디졸브 지우기", () => disNear(true)],
+  snap: ["스냅 켜기 / 끄기", () => setSnap(!SNAP), "snap", () => SNAP],
+  prevedit: ["이전 편집점(붙는 자리)으로", () => jumpEdit(-1), "prevedit"], nextedit: ["다음 편집점(붙는 자리)으로", () => jumpEdit(1), "nextedit"],
+  gain: ["오디오 크기 숫자로 (dB)", gainDialog, "gain"], cutkeys: ["키 잘라내기 (복사 + 지우기)", cutKeys, "cutkey"],
+  rangeOut: ["M 사이 구간만 내보내기 (MXF)", () => rangeExport()], help: ["기능 설명서", () => helpOpen()],
   volDn: ["소리: M 사이 서서히 작게", () => volRange("down")], volUp: ["소리: M 사이 서서히 크게", () => volRange("up")], volMute: ["소리: M 사이 안 들리게", () => volRange("mute")],
   fadeOut: ["화면 페이드: M 사이 서서히 사라지기", () => addFade("out")], fadeIn: ["화면 페이드: M 사이 서서히 나타나기", () => addFade("in")],
   fOp: ["보이는 정도 (투명도) 숫자 입력", () => focusIn("lk", "opV")], fBlur: ["흐림 세기 숫자 입력", () => focusIn("lk", "blurV")],
@@ -2575,9 +2814,9 @@ const ACT = {                       // [이름, 실행, 단축키 id(보여 주�
 };
 for (const z of [1, 1.25, 1.5, 1.75, 2]) ACT["tz" + z] = [`작업바 크기 ${z * 100}%`, () => { $("tzSel").value = String(z); $("tzSel").onchange(); }, null, () => TZ === z];
 const MENUS = {
-  file: ["save", "-", "render", "subs", "-", "reset"],
-  edit: ["undo", "redo", "-", "selall", "selscreen", "esc", "-", "del", "merge", "-", "note", "-", "mark", "nextmark", "prevmark", "-", "cut", "ins", "dissolve", "fadeOut", "fadeIn", "volDn", "volUp", "volMute"],
-  view: ["gototc", "-", "tear", "-", "outline", "preview", "-", "tz1", "tz1.25", "tz1.5", "tz1.75", "tz2", "-", "accClose", "accOpenAll"],
+  file: ["save", "-", "render", "rangeOut", "subs", "-", "reset", "-", "help"],
+  edit: ["undo", "redo", "-", "selall", "selscreen", "esc", "-", "del", "merge", "-", "note", "-", "mark", "nextmark", "prevmark", "-", "cut", "ins", "dissolve", "disDel", "fadeOut", "fadeIn", "volDn", "volUp", "volMute", "gain"],
+  view: ["gototc", "prevedit", "nextedit", "snap", "-", "tear", "-", "outline", "preview", "-", "tz1", "tz1.25", "tz1.5", "tz1.75", "tz2", "-", "accClose", "accOpenAll"],
   blur: ["draw", "rect", "shapeR", "shapeE", "-", "lkey", "keydel", "hide", "-", "copykey", "pastekey", "delSelKeys", "delMarkKeys", "delSelAllKeys", "-", "fOp", "fBlur", "fFea", "fScale", "-", "prevkey", "nextkey", "-", "pin", "setstart", "setend", "-", "bigger", "smaller", "wholeUp", "wholeDn", "allUp", "allDn", "-", "lkeyAll", "keyAll", "resetBlur"],
   set: ["keys", "cmd"],
 };
@@ -2624,6 +2863,10 @@ OV.addEventListener("contextmenu", ev => {
   const [x, y] = toVid(ev), hit = ellsAt(cur).filter(e => inside(e, x, y)).pop();
   ctxMenu(ev, hit ? hit.sid : null);
 });
+for (const cv of [TL, TRK]) {              // 디졸브 X 띠: 더블클릭 = 길이 창 · 오른쪽 클릭 = 길이 창 (디졸브만 지우기 포함)
+  cv.addEventListener("dblclick", ev => { if (!M) return; const k = disAt(ev, cv); if (k) { ev.preventDefault(); disDialog(k); } });
+  cv.addEventListener("contextmenu", ev => { if (!M) return; const k = disAt(ev, cv); if (k) { ev.preventDefault(); ev.stopImmediatePropagation(); disDialog(k); } }, true);
+}
 TL.addEventListener("contextmenu", ev => {
   if (!M) return;
   const f = tlFrame(ev), ri = tlRow(ev); let hit = null;
@@ -2686,21 +2929,30 @@ $("bNote").onclick = addNote;
 NOTES.load();
 
 // ---------- 수정본 만들기 ----------
+function rangeExport() {             // M 두 곳(인·아웃) 사이만 따로 내보내기 (결과 영상 기준)
+  const mp = markPair(); if (!mp) { msg("내보낼 구간의 처음(인)·끝(아웃)에 M으로 표시하고, 그 사이에 재생선을 둔 뒤 누르세요", "bad"); return; }
+  const a = toG(mp[0]) / MF, b = (toG(mp[1]) + 1) / MF;
+  $("bRender").disabled = $("bRange").disabled = true; msg(`${tcOf(toG(mp[0]))} ~ ${tcOf(toG(mp[1]) + 1)} 구간 내보내는 중…`);
+  flushSave().then(() => fetch(`/review/${MAIN}/render?a=${a.toFixed(4)}&b=${b.toFixed(4)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(MAIN_ED) }))
+    .then(r => r.json()).then(r => { if (r.error) throw r.error; poll(r.job, true); })
+    .catch(e => { msg("실패: " + e, "bad"); $("bRender").disabled = $("bRange").disabled = false; });
+}
+$("bRange").onclick = () => rangeExport();
 $("bRender").onclick = () => {
   $("bRender").disabled = true; msg("수정본 만드는 중…");
   flushSave().then(() => fetch(`/review/${MAIN}/render`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(MAIN_ED) }))   // 끼워 넣은 영상에서 고친 블러도 같이 들어감
     .then(r => r.json()).then(r => { if (r.error) throw r.error; poll(r.job); })
     .catch(e => { msg("실패: " + e, "bad"); $("bRender").disabled = false; });
 };
-function poll(id) {
+function poll(id, part) {
   fetch("/status/" + id).then(r => r.json()).then(s => {
-    if (s.error) { msg("실패: " + s.error, "bad"); $("bRender").disabled = false; return; }
+    if (s.error) { msg("실패: " + s.error, "bad"); $("bRender").disabled = $("bRange").disabled = false; return; }
     msg(`${s.msg} ${s.pct || 0}% — 이 창을 닫고 다음 영상 검수로 넘어가도 돼요 (진행·결과는 첫 화면 목록에)`);
-    if (!s.done) { setTimeout(() => poll(id), 800); return; }
-    msg(`수정본 완성 (${s.report.sec}초 걸림)`, "ok");
-    $("out").innerHTML = `<a class="dl" href="/download/${id}">수정본 영상 받기</a>`;
-    $("bRender").disabled = false;
-  }).catch(() => setTimeout(() => poll(id), 1500));
+    if (!s.done) { setTimeout(() => poll(id, part), 800); return; }
+    msg(`${part ? "구간 내보내기" : "수정본"} 완성 (${s.report.sec}초 걸림)`, "ok");
+    $("out").innerHTML = `<a class="dl" href="/download/${id}">${part ? "내보낸 구간 받기" : "수정본 영상 받기"}</a>`;
+    $("bRender").disabled = $("bRange").disabled = false;
+  }).catch(() => setTimeout(() => poll(id, part), 1500));
 }
 
 // ---------- 시작 ----------

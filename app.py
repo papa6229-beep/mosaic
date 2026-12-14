@@ -2615,7 +2615,9 @@ def review_wave(jid):
         return jsonify(error="없는 작업"), 404
     cp = os.path.join(d, "wave.json")
     if os.path.exists(cp):
-        return Response(open(cp, encoding="utf-8").read(), mimetype="application/json")
+        t = open(cp, encoding="utf-8").read()
+        if '"pk"' in t:                                       # 예전 것(실제 크기 파형 없음)은 새로 만듦
+            return Response(t, mimetype="application/json")
     wav = os.path.join(d, "audio16k.wav")
     if not os.path.exists(wav):
         import subs
@@ -2632,7 +2634,12 @@ def review_wave(jid):
     e = 10 * np.log10(sp[:, (f >= 300) & (f <= 4000)].sum(1) + 1e-10)
     floor = float(np.percentile(e, 20))
     v = np.clip((e - floor) / 40, 0, 1)                        # 바닥 소음 0, +40dB 1
-    out = {"hop": 0.05, "v": [int(round(t * 100)) for t in v], "th": 0.3}   # th: 이 이상이면 '소리 있음' (바닥보다 12dB)
+    hp2 = sr // 100                                            # 실제 소리 크기 파형: 0.01초마다 가장 큰 값 → dB (-60~0 → 0~100)
+    m2 = len(x) // hp2
+    pk = np.abs(x[:m2 * hp2]).reshape(m2, hp2).max(1) if m2 else np.zeros(0)
+    pkd = np.clip((20 * np.log10(pk + 1e-9) + 60) / 60, 0, 1)
+    out = {"hop": 0.05, "v": [int(round(t * 100)) for t in v], "th": 0.3,   # th: 이 이상이면 '소리 있음' (바닥보다 12dB)
+           "phop": 0.01, "pk": [int(round(t * 100)) for t in pkd]}
     json.dump(out, open(cp, "w"))
     return jsonify(out)
 
@@ -3714,7 +3721,18 @@ def review_save(jid):
     return jsonify(ok=True)
 
 
-def run_fix(fid, d, burn=False):
+def _fix_sig(d, burn):
+    """수정본을 만든 재료 (고친 내용·자막·블러 계획) — 같으면 다시 만들 필요 없음"""
+    import hashlib
+    h = hashlib.sha1(b"burn" if burn else b"plain")
+    for f in ("edits.json", "subs.json", "blur_plan.json", "segments.json", "review.json"):
+        p = os.path.join(d, f)
+        if os.path.exists(p):
+            h.update(f.encode() + open(p, "rb").read())
+    return h.hexdigest()
+
+
+def run_fix(fid, d, burn=False, rng=None):
     job = state[fid]
     if run_lock.locked():
         job["msg"] = "앞 작업이 끝나길 기다리는 중"
@@ -3724,7 +3742,27 @@ def run_fix(fid, d, burn=False):
         try:
             t0 = time.time()
             times = {}
-            frames, fps, op = _fix_one(d, job, burn, times=times)
+            sig, sp = _fix_sig(d, burn), os.path.join(d, "fix_sig.json")
+            last = {}
+            try:
+                last = json.load(open(sp, encoding="utf-8"))
+            except Exception:
+                pass
+            if rng and last.get("sig") == sig and os.path.isfile(last.get("out", "")):   # 고친 게 없으면 만들어 둔 수정본에서 바로 자름
+                frames, fps, op = last.get("frames", 0), last.get("fps", 0), last["out"]
+                job["msg"] = "만들어 둔 수정본에서 구간을 잘라요"
+            else:
+                frames, fps, op = _fix_one(d, job, burn, times=times)
+                try:
+                    json.dump({"sig": sig, "out": op, "frames": frames, "fps": fps}, open(sp, "w", encoding="utf-8"))
+                except Exception:
+                    pass
+            if rng:
+                import deliver
+                if not op.lower().endswith(".mxf"):
+                    raise RuntimeError("구간 내보내기는 납품 형식(MXF) 수정본에서만 돼요")
+                op = deliver.cut(op, rng[0], rng[1], job, _run_prog)
+                _note_out(d, op)
             job.update(pct=100, msg="완료", done=True, out=op,
                        report={"frames": frames, "fps": fps, "sec": round(time.time() - t0, 1), "fix": True,
                                "out_fmt": times.get("out_fmt", ""), "out_name": os.path.basename(op), "times": times})
@@ -3806,6 +3844,12 @@ def review_render(jid):
     if data is not None:
         json.dump(data, open(os.path.join(d, "edits.json"), "w"))
     burn = request.args.get("burn") == "1"
+    rng = None
+    if request.args.get("a") is not None and request.args.get("b") is not None:      # M 사이 구간만 내보내기 (결과 영상 기준 초)
+        try:
+            rng = (float(request.args["a"]), float(request.args["b"]))
+        except ValueError:
+            return jsonify(error="구간이 잘못됐어요"), 400
     fid = os.path.basename(jid) + "_fix_" + uuid.uuid4().hex[:4]
     try:
         nm = os.path.basename(json.load(open(os.path.join(d, "review.json"), encoding="utf-8"))["src"])
@@ -3813,8 +3857,8 @@ def review_render(jid):
         nm = jid
     # 첫 화면 작업 목록에도 보이게 (검수 창을 닫고 다음 영상 검수로 넘어가도 진행·결과를 볼 수 있게)
     state[fid] = {"pct": 0, "msg": "수정본 만들 준비 중", "done": False, "main": True, "kind": "fix", "src_jid": os.path.basename(jid),
-                  "name": nm + (" — 자막 입힌 영상" if burn else " — 수정본"), "added": time.time()}
-    threading.Thread(target=run_fix, args=(fid, d, burn), daemon=True).start()
+                  "name": nm + (" — 자막 입힌 영상" if burn else " — 수정본") + (" (구간)" if rng else ""), "added": time.time()}
+    threading.Thread(target=run_fix, args=(fid, d, burn, rng), daemon=True).start()
     return jsonify(job=fid)
 
 

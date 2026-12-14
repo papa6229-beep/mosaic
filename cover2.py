@@ -833,7 +833,7 @@ ASPECT_MAX = 1.6    # 블러 타원의 길쭉함 한도 (1 = 원)
 DEAD = 0.25         # 가려야 할 곳 중심이 블러 중심에서 (블러 짧은 반지름 × 이 값) 안에서 움직이면 블러는 가만히
 POS_SMOOTH = 10     # 위치 다듬기 (프레임)
 SIZE_GLIDE = 15     # (예전)
-FADE = (0.2, 0.5, 0.8)   # 나타날 때 불투명도 (0% 다음 프레임부터 20→50→80→100%), 사라질 땐 반대로
+FADE = ()   # 블러 앞뒤 자동 페이드 없음 (예전: 20→50→80%) — 컷 자리에 잔상이 남아서 뺌. 필요하면 검수 화면 투명도로
 HAIR_BAND = 0.3     # 모자이크 가장자리에서 (모자이크 짧은 변 × 이 값) 안의 털은 무조건 덮음
 HAIR_BAND_MAX = 90  # 그 거리 최대 (픽셀)
 
@@ -1508,6 +1508,8 @@ def apply_edits(ells, segtab, edits, n):
         for e in ells[i]:
             sid = e[3] if len(e) > 3 else None
             ed = se.get(sid) if sid is not None else None
+            if len(e) > 2 and e[2] < 0.999:               # 예전 계획에 들어 있던 앞뒤 자동 페이드(20·50·80%)는 안 씀
+                continue
             if ed is None:
                 out[i].append(tuple(e))
                 continue
