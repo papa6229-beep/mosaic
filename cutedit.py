@@ -280,6 +280,13 @@ def apply(src_out, cut, n, D, ofr, enc, fmt, W, H, info, job, run_prog, hw=False
             ss = float(sf / fr)
             fd = ins_fade(cut, s[5]) if len(s) > 5 else None   # 끼워 넣은 영상: 처음 조각은 서서히 나타나기, 마지막 조각은 서서히 사라지기
             fx = ""
+            off = len(s) > 5 and bool((((cut or {}).get("ins") or [])[s[5]] or {}).get("off"))   # 꺼 둔 영상: 같은 길이의 검정 화면·무음
+            if off:
+                fc.append(f"color=c=black:s={W}x{H}:r={ofr}:d={du + 1:.6f},setsar=1,trim=end_frame={nf},setpts=PTS-STARTPTS,format={fmt},settb=AVTB[v{k}]")
+                for j, A in enumerate(auds):
+                    fc.append(f"anullsrc=r={A['sr']}:cl={A['layout']},atrim=end={du:.6f},asetpts=PTS-STARTPTS[a{k}_{j}]")
+                cat += f"[v{k}]" + "".join(f"[a{k}_{j}]" for j in range(len(auds)))
+                continue
             if fd:
                 col, fi, fo = fd
                 if s[6] == 0 and fi > 0:

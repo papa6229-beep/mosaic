@@ -3724,7 +3724,8 @@ def review_save(jid):
 def _fix_sig(d, burn):
     """수정본을 만든 재료 (고친 내용·자막·블러 계획) — 같으면 다시 만들 필요 없음"""
     import hashlib
-    h = hashlib.sha1(b"burn" if burn else b"plain")
+    import deliver
+    h = hashlib.sha1((b"burn" if burn else b"plain") + deliver.VER.encode())
     for f in ("edits.json", "subs.json", "blur_plan.json", "segments.json", "review.json"):
         p = os.path.join(d, f)
         if os.path.exists(p):
@@ -3754,7 +3755,7 @@ def run_fix(fid, d, burn=False, rng=None):
             else:
                 frames, fps, op = _fix_one(d, job, burn, times=times)
                 try:
-                    json.dump({"sig": sig, "out": op, "frames": frames, "fps": fps}, open(sp, "w", encoding="utf-8"))
+                    json.dump({"sig": sig, "out": op, "frames": frames, "fps": fps, "loud": job.get("loud")}, open(sp, "w", encoding="utf-8"))
                 except Exception:
                     pass
             if rng:
@@ -3765,7 +3766,8 @@ def run_fix(fid, d, burn=False, rng=None):
                 _note_out(d, op)
             job.update(pct=100, msg="완료", done=True, out=op,
                        report={"frames": frames, "fps": fps, "sec": round(time.time() - t0, 1), "fix": True,
-                               "out_fmt": times.get("out_fmt", ""), "out_name": os.path.basename(op), "times": times})
+                               "out_fmt": times.get("out_fmt", ""), "out_name": os.path.basename(op), "times": times,
+                               "loud": job.get("loud") or last.get("loud")})
         except Exception as e:
             traceback.print_exc()
             job.update(error=str(e)[:300], done=True, msg="오류")
@@ -3805,7 +3807,7 @@ def _fix_one(d, job, burn=False, times=None, sub=False):
         ins = []
         for it in cut["ins"]:
             it = dict(it)
-            cd = _jdir(it["jid"]) if it.get("jid") else None
+            cd = _jdir(it["jid"]) if it.get("jid") and not it.get("off") else None   # 꺼 둔 영상은 블러를 입힐 필요 없음
             if cd:
                 job["msg"] = "끼워 넣을 영상 블러 반영 중: " + (it.get("name") or "")
                 p_ = _clip_out(cd, job)
