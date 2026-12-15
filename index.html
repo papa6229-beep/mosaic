@@ -319,7 +319,7 @@ function openWf(w, src, choose) {
   fetch("/workfile/open", { method: "POST", body: fd }).then(r => r.json()).then(r => {
     if (r.error) { alert(r.error); $("wfHint").textContent = r.error; return; }
     if (r.need_src) {
-      const p = prompt(`이 작업의 원본 영상을 이 PC에서 못 찾았어요.\n원본: ${r.name} (${r.size_gb}GB)\n\nNAS에서 내 PC로 복사해 둔 원본 영상의 경로를 붙여 넣어 주세요\n(탐색기에서 파일 Shift+오른쪽 클릭 → '경로로 복사')`, "");
+      const p = prompt(`이 작업의 원본 영상을 이 PC에서 못 찾았어요.\n원본: ${r.name} (${r.size_gb}GB)\n\n원본 영상 파일의 경로를 붙여 넣어 주세요 (NAS 경로도 돼요)\n파일이 든 폴더 경로만 넣어도 그 안에서 찾아요\n(탐색기에서 파일 Shift+오른쪽 클릭 → '경로로 복사')`, "");
       if (p) openWf(w, p.trim().replace(/^"|"$/g, ""), choose); else $("wfHint").textContent = "취소했어요";
       return;
     }

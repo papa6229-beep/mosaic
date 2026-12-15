@@ -2468,14 +2468,19 @@ def workfile_open():
         meta, files = workfile.read(data)
     except Exception as e:
         return jsonify(error="작업 파일을 읽지 못했어요: " + str(e)[:200]), 400
-    src = (request.form.get("src") or "").strip().strip('"')
+    src = (request.form.get("src") or "").strip().strip('"').strip()
     if src:
+        if os.path.isdir(src):                                # 폴더 경로를 넣었으면 그 안에서 원본을 찾음
+            found = workfile.src_in_dir(src, meta)
+            if not found:
+                return jsonify(error=f"그 폴더에 원본 영상이 없어요: {src}\n찾는 파일: {meta.get('name')}"), 400
+            src = found
         if not os.path.isfile(src):
             return jsonify(error="그 경로에 원본 영상이 없어요: " + src), 400
         if meta.get("size") and os.path.getsize(src) != meta["size"]:
             return jsonify(error=f"고른 영상이 작업 파일의 원본과 달라요 (크기가 다름). 작업 파일 원본: {meta.get('name')}"), 400
     else:
-        src = workfile.find_src(JOBS, meta)
+        src = workfile.find_src(JOBS, meta, [os.path.dirname(path)] if path else None)   # 작업 파일이 있는 폴더(NAS 등)도 찾아봄
     if not src:
         return jsonify(need_src=True, name=meta.get("name"), size_gb=round((meta.get("size") or 0) / 1e9, 2))
     try:

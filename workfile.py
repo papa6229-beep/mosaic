@@ -225,12 +225,37 @@ def find_job(jobs_dir, name, size, wid=None, title=None):
     return best[0] if best else None
 
 
-def find_src(jobs_dir, meta):
-    """원본 영상을 이 PC에서 찾기: 보낸 사람과 같은 경로 → 이 PC의 다른 작업이 쓴 같은 원본"""
+def src_in_dir(folder, meta):
+    """폴더 안에서 작업 파일의 원본 영상 찾기: 같은 이름 → 이름이 달라도 크기가 같은 영상"""
+    name, size = meta.get("name"), meta.get("size")
+    try:
+        if not folder or not os.path.isdir(folder):
+            return None
+        if name:
+            p = os.path.join(folder, name)
+            if os.path.isfile(p) and (size is None or os.path.getsize(p) == size):
+                return p
+        if size:
+            for f in os.listdir(folder):
+                p = os.path.join(folder, f)
+                if os.path.splitext(f)[1].lower() in (".mxf", ".mp4", ".mov", ".mkv", ".avi", ".m4v", ".mts", ".ts") \
+                        and os.path.isfile(p) and os.path.getsize(p) == size:
+                    return p
+    except OSError:
+        pass
+    return None
+
+
+def find_src(jobs_dir, meta, near=None):
+    """원본 영상을 이 PC에서 찾기: 보낸 사람과 같은 경로 → 작업 파일이 있는 폴더(NAS 등) → 이 PC의 다른 작업이 쓴 같은 원본"""
     name, size = meta.get("name"), meta.get("size")
     p = meta.get("src") or ""
     if p and os.path.isfile(p) and (size is None or os.path.getsize(p) == size):
         return p
+    for folder in near or []:
+        p = src_in_dir(folder, meta)
+        if p:
+            return p
     d = find_job(jobs_dir, name, size) if size else None     # 같은 원본을 쓰는 아무 작업 (파트가 달라도 원본은 같음)
     if d:
         return json.load(open(os.path.join(d, "review.json"), encoding="utf-8"))["src"]
