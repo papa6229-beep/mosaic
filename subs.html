@@ -724,12 +724,18 @@ function nextGap() {
   msg(`빈 곳 ${GAPS.indexOf(g) + 1}/${GAPS.length} — 들어 보고 대사면 '+ 지금 위치에 줄 추가'`, "ok");
 }
 $("bGap").onclick = nextGap;
+let CHK = null;                                // 마지막으로 C로 간 줄 (시작이 0.2초 안으로 붙은 줄들에서 같은 줄에 멈추지 않게)
 function nextCheck() {
-  const ck = L.map((l, i) => i).filter(i => L[i].alt || L[i].re || L[i].one || L[i].tl || L[i].cc || banHits(L[i].ko).length);
-  const i = ck.find(i => L[i].start > V.currentTime + 0.2) ?? ck[0];
-  if (i === undefined) { msg("확인 필요한 줄이 없어요", "ok"); return; }
-  VIEWA = null; V.pause(); V.currentTime = Math.max(0, L[i].start - 0.2); tick();
-  msg(`확인 필요 ${ck.indexOf(i) + 1}/${ck.length} — ${i + 1}번 줄`, "ok");
+  const ck = L.map((l, i) => i).filter(i => L[i].alt || L[i].re || L[i].one || L[i].tl || L[i].cc || banHits(L[i].ko).length)
+    .sort((a, b) => L[a].start - L[b].start || a - b);
+  if (!ck.length) { msg("확인 필요한 줄이 없어요", "ok"); return; }
+  let k = -1;
+  if (CHK && Math.abs(V.currentTime - CHK.t) < 0.05 && ck.includes(CHK.i)) k = ck.indexOf(CHK.i) + 1;   // 방금 C로 온 자리 → 그다음 줄
+  else k = ck.findIndex(i => L[i].start > V.currentTime + 0.15);                                      // 다른 곳으로 옮겼으면 → 지금 위치 다음 줄
+  if (k < 0 || k >= ck.length) k = 0;
+  const i = ck[k];
+  VIEWA = null; V.pause(); V.currentTime = Math.max(0, L[i].start - 0.2); CHK = { i, t: V.currentTime }; tick();
+  msg(`확인 필요 ${k + 1}/${ck.length} — ${i + 1}번 줄`, "ok");
 }
 $("bChk").onclick = nextCheck;
 const SPELL = [["되요", "돼요"], ["됬", "됐"], ["어떻해", "어떡해"], ["몇일", "며칠"], ["않돼", "안 돼"], ["안돼", "안 돼"],

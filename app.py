@@ -2302,6 +2302,7 @@ def _wf_recent(p):
     s_ = _app_set()
     p = os.path.abspath(p)
     s_["wf_recent"] = [p] + [x for x in (s_.get("wf_recent") or []) if os.path.normcase(x) != os.path.normcase(p)][:39]
+    s_["wf_hidden"] = [x for x in (s_.get("wf_hidden") or []) if os.path.normcase(x) != os.path.normcase(p)]   # 다시 열거나 저장하면 목록에 다시 보임
     s_["wf_dir"] = os.path.dirname(p)
     _put_set(s_)
 
@@ -2319,6 +2320,7 @@ def workfiles_list():
     import workfile
     sd = _share_dir()
     seen, out = set(), []
+    seen.update(os.path.normcase(os.path.abspath(x)) for x in (_app_set().get("wf_hidden") or []))   # 목록에서 뺀 것
     def add(p):
         k = os.path.normcase(os.path.abspath(p))
         if k in seen or not os.path.isfile(p):
@@ -2340,6 +2342,20 @@ def workfiles_list():
                     add(os.path.join(root, f))
     out.sort(key=lambda x: -x["t"])
     return jsonify(dir=sd or "", files=out[:150])
+
+
+@app.post("/workfiles/hide")
+def workfiles_hide():
+    """작업 파일 목록에서 빼기 (이 PC의 목록에서만 — NAS의 파일은 지우지 않음)"""
+    p = os.path.abspath((request.get_json(silent=True) or {}).get("path") or "")
+    if not p:
+        return jsonify(error="경로 없음"), 400
+    s_ = _app_set()
+    k = os.path.normcase(p)
+    s_["wf_recent"] = [x for x in (s_.get("wf_recent") or []) if os.path.normcase(x) != k]
+    s_["wf_hidden"] = ([x for x in (s_.get("wf_hidden") or []) if os.path.normcase(x) != k] + [p])[-300:]
+    _put_set(s_)
+    return jsonify(ok=True)
 
 
 def _win_file_dialog(save, title, init_dir="", init_name=""):
