@@ -2480,7 +2480,16 @@ def workfile_open():
         if meta.get("size") and os.path.getsize(src) != meta["size"]:
             return jsonify(error=f"고른 영상이 작업 파일의 원본과 달라요 (크기가 다름). 작업 파일 원본: {meta.get('name')}"), 400
     else:
-        src = workfile.find_src(JOBS, meta, [os.path.dirname(path)] if path else None)   # 작업 파일이 있는 폴더(NAS 등)도 찾아봄
+        near = []
+        if path:                                              # 작업 파일이 있는 폴더 → 그 위 폴더 2단계 (예: 원본 폴더 안 '1차' 폴더에 둔 작업 파일)
+            f = os.path.dirname(os.path.abspath(path))
+            for _ in range(3):
+                near.append(f)
+                up = os.path.dirname(f)
+                if not up or up == f:
+                    break
+                f = up
+        src = workfile.find_src(JOBS, meta, near)
     if not src:
         return jsonify(need_src=True, name=meta.get("name"), size_gb=round((meta.get("size") or 0) / 1e9, 2))
     try:
