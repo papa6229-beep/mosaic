@@ -102,6 +102,7 @@
   <select id="pSel" title="자막 컨셉 (번역 말투·단어 기준)" style="background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:inherit"></select>
   <button id="bRetr" title="받아쓰기는 그대로 두고, 고른 컨셉으로 번역만 다시 해요 (지금 고친 자막은 새 번역으로 바뀌어요)">이 컨셉으로 번역 다시</button>
   <button id="bStyle" title="자막 글꼴·크기·위치·색·테두리·상자 (영상에 입힐 때 그대로 들어가요)">자막 모양</button>
+  <button id="bTear" title="영상 화면만 따로 창으로 띄워요 — 듀얼 모니터로 옮겨 크게 보거나 F로 전체 화면. 다시 누르거나 그 창을 닫으면 닫혀요">🗗 영상 따로 띄우기</button>
   <button id="bWf" title="이 작업(자막·블러·컷 편집·의견)을 작업 파일로 저장해요. 작업 이름·내 이름을 넣으면 방송본부 규칙대로 파일 이름이 붙고, NAS 폴더를 골라 저장해요. 영상은 안 들어가요">작업 파일 저장…</button>
   <button class="main" id="bBurn" title="이 자막을 영상에 입혀서 저장해요. 블러 작업이면 검수한 블러도 같이 한 번에 저장해요">영상에 자막 입혀 저장</button>
   <a class="btn" id="dlBurn" href="#" style="display:none">입힌 영상 받기</a>
@@ -198,6 +199,7 @@
         <span><kbd>+</kbd> <kbd>-</kbd></span><span>소리·자막 막대 자세히 / 넓게 (위 시간 눈금도 같이)</span>
         <span><kbd>\</kbd></span><span>영상 전체 보기 (한 번 더 누르면 보던 크기로)</span>
         <span>마우스 휠</span><span>소리·자막 막대 앞뒤 보기 (영상 위치는 그대로, 재생 중에도 돼요)</span>
+        <span>🗗 영상 따로 띄우기</span><span>영상 화면을 다른 창(다른 모니터)에 크게 — 보기 전용, 그 창에서 <kbd>F</kbd> 전체 화면</span>
         <span><kbd>↑ ↓</kbd></span><span>이전 / 다음 줄 고르고 그 장면으로 (오른쪽 줄을 마우스로 눌러도 그 장면으로 가요)</span>
         <span><kbd>[</kbd> <kbd>]</kbd></span><span>고른 줄의 시작 / 끝을 지금 위치로</span>
         <span><kbd>Enter</kbd></span><span>고른 줄 한국어 고치기 (줄의 글을 눌러도 돼요)</span>
@@ -232,7 +234,7 @@
 <script>
 const $ = id => document.getElementById(id);
 const JID = location.pathname.split("/").filter(Boolean)[1];
-let PW = null;   // 떼어낸 영상 화면 창
+let PW = null, CAPR = null;   // 따로 띄운 영상 화면 창 · 지금 화면 자막 그림
 const V = $("v"), CAP = $("cap"), BADGE = $("vBadge");   // 영상 화면을 다른 창으로 떼어내도 그대로 찾도록 미리 잡아 둠
 let L = [];            // 자막 줄 [{start,end,src,lang,ko}]
 // 절대 금지어 검사 (설정 → 절대 금지어). '보지 마요'·'따뜻해질' 처럼 다른 뜻은 안 걸리게: 낱말 앞이 한글이 아니고, 뒤는 조사거나 끝일 때만
@@ -579,11 +581,11 @@ function showCap() {
   const stl = i >= 0 && showKo && L[i].style ? { ...ST, ...L[i].style } : (STT === "line" && lineOn() && i < 0 ? curStyle() : ST);   // 이 줄만 따로 정한 모양
   const key = JSON.stringify([t, nar, H, W, stl]);
   const put = r => {
-    const k = cw / r.W;
+    CAPR = r; const k = cw / r.W;
     CAP.innerHTML = `<img src="${r.png}" style="left:${ox + r.x * k}px;top:${oy + r.y * k}px;width:${r.w * k}px;height:${r.h * k}px">`;
   };
   const lay = key + "|" + [ox, oy, cw].map(v => v.toFixed(1)).join(",");   // 그림·자리가 바뀔 때만 다시 넣음 (재생 중 매 화면마다 넣지 않게)
-  if (!t) { if (capKey) { CAP.innerHTML = ""; capKey = ""; } }
+  if (!t) { CAPR = null; if (capKey) { CAP.innerHTML = ""; capKey = ""; } }
   else if (CAPC.has(key)) { if (capKey !== lay || !CAP.firstElementChild) { put(CAPC.get(key)); capKey = lay; } }
   else if (capWant !== key) {
     capWant = key;
@@ -676,14 +678,18 @@ function drawTL() {
   });
   // 아래: 소리 크기
   const H2 = h - top, mid = top + H2 * 0.62;
-  if (WV) {
-    const hop = WV.hop, k0 = Math.max(0, Math.floor(a / hop)), k1 = Math.min(WV.v.length, Math.ceil((a + span) / hop)), bw = Math.max(1, w / ((k1 - k0) || 1));
-    for (let k = k0; k < k1; k++) {
-      const v = WV.v[k] / 100, hh = v * H2 * 0.58;
-      x.fillStyle = v >= WV.th ? "#a8a29e" : "#57534e";
-      x.fillRect(sx(k * hop), mid - hh, bw, hh * 1.6);
+  if (WV) {                    // 블러 편집과 같은 모양: 실제 소리 크기(0.01초 단위 최댓값, dB)를 아래 기준선에서 위로
+    const base = h - 2, HH = H2 - 6;
+    for (let px = 0; px < w; px++) {
+      const s0 = a + px / w * span, s1 = a + (px + 1) / w * span;
+      let v = 0;
+      if (WV.pk) { const i0 = Math.floor(s0 / WV.phop), i1 = Math.max(i0, Math.floor(s1 / WV.phop)); for (let i = i0; i <= i1 && i < WV.pk.length; i++) if (WV.pk[i] > v) v = WV.pk[i]; }
+      else { const i0 = Math.floor(s0 / WV.hop), i1 = Math.max(i0, Math.floor(s1 / WV.hop)); for (let i = i0; i <= i1 && i < WV.v.length; i++) if (WV.v[i] > v) v = WV.v[i]; }
+      if (v <= 0) continue;
+      const hh = Math.max(1, v / 100 * HH);
+      x.fillStyle = "#7dd3fc"; x.fillRect(px, base - hh, 1, hh);
     }
-    x.fillStyle = "rgba(255,255,255,.12)"; x.fillRect(0, mid - WV.th * H2 * 0.58, w, 1);
+    x.fillStyle = "rgba(255,255,255,.18)"; x.fillRect(0, base, w, 1);   // 기준선
   }
   GAPS.forEach(g => { if (g[1] < a || g[0] > a + span) return; x.fillStyle = "rgba(239,68,68,.28)"; x.fillRect(sx(g[0]), top, sx(g[1]) - sx(g[0]), H2); });
   // 자막 칸
@@ -925,59 +931,61 @@ function toggleFS(w) {
 function fontTo(pw) {
   try { const f = new pw.FontFace("SubSel", `url(/fontfile/${encodeURIComponent(ST.font)})`); f.load().then(ff => { pw.document.fonts.add(ff); showCap(true); }).catch(() => {}); } catch (e) {}
 }
-function reloadHere(t, playing) {    // 영상 화면을 다른 창으로 옮기면 브라우저가 영상을 다시 불러옴 → 옮기기 전 보던 곳·재생 상태로 되돌림
-  V.addEventListener("loadeddata", () => { V.currentTime = t; if (playing) V.play().catch(() => {}); showCap(); }, { once: true });
-  const src = V.getAttribute("src");
-  if (src) V.src = new URL(src, location.href).href;
-  V.load();
-}
-function detach(sx, sy) {
+function detach(sx, sy) {               // 영상 화면을 다른 창(다른 모니터)에 크게 — 영상은 이 창에 그대로 두고 그림만 옮겨 그림 (블러 편집과 같은 방식)
   if (PW && !PW.closed) { PW.focus(); return; }
   const r = $("stage").getBoundingClientRect();
   const w = Math.max(800, Math.round(r.width)), h = Math.max(450, Math.round(r.height));
   const L0 = Math.round(sx - w / 2), T0 = Math.round(sy - 16);
   const pw = window.open("/viewer", "subsView_" + JID, `popup,width=${w},height=${h},left=${L0},top=${T0}`);
   if (!pw) { msg("브라우저가 새 창을 막았어요 — 주소창 오른쪽의 팝업 차단 표시를 눌러 '항상 허용'으로 바꾼 뒤 다시 해 주세요", "bad"); return; }
-  PW = pw;
-  $("tear").style.display = "none"; $("tearPh").style.display = "flex";
+  PW = pw; tearBtn();
   const build = () => {
     let ok = false;
     try { ok = pw.location.pathname === "/viewer" && pw.document.readyState === "complete"; } catch (e) {}
-    if (pw.closed) { PW = null; $("tear").style.display = ""; $("tearPh").style.display = "none"; return; }
+    if (pw.closed) { PW = null; tearBtn(); return; }
     if (!ok) return setTimeout(build, 30);
     const d = pw.document;
     d.title = "자막 영상 화면";
-    const st1 = d.createElement("style"); st1.textContent = [...document.querySelectorAll("style")].map(x => x.textContent).join("\n");
-    const st2 = d.createElement("style");
-    st2.textContent = `html,body{margin:0;height:100%;background:#000;overflow:hidden}
-#stage{border-radius:0;height:100vh}
-#stage video{width:100vw;height:100vh;max-height:none!important}
-#fsBtn{position:fixed;right:10px;top:10px;z-index:5;opacity:.35;font:13px sans-serif;background:#222;color:#eee;border:1px solid #555;border-radius:8px;padding:6px 10px;cursor:pointer}
-#fsBtn:hover{opacity:1}`;
-    d.head.append(st1, st2);
-    const fb = d.createElement("button"); fb.id = "fsBtn"; fb.title = "F 키로도 돼요"; fb.textContent = "전체 화면 (F)";
-    fb.onclick = () => toggleFS(pw);
-    const t = V.currentTime, playing = !V.paused;
-    d.body.append(fb, d.adoptNode($("stage")));
-    fontTo(pw);
-    reloadHere(t, playing);
+    const st = d.createElement("style");
+    st.textContent = `html,body{margin:0;height:100%;background:#000;overflow:hidden}canvas{display:block;width:100vw;height:100vh}
+#fsBtn{position:fixed;right:10px;top:10px;z-index:5;opacity:.35;font:13px sans-serif;background:#222;color:#eee;border:1px solid #555;border-radius:8px;padding:6px 10px;cursor:pointer}#fsBtn:hover{opacity:1}
+#tip{position:fixed;left:10px;bottom:10px;font:12px sans-serif;color:#aaa;opacity:.5}`;
+    d.head.append(st);
+    const cv = d.createElement("canvas"), cx = cv.getContext("2d");
+    const fb = d.createElement("button"); fb.id = "fsBtn"; fb.title = "F 키로도 돼요"; fb.textContent = "전체 화면 (F)"; fb.onclick = () => toggleFS(pw);
+    const tip = d.createElement("div"); tip.id = "tip"; tip.textContent = "보기 전용 창 — 자막 고치기는 원래 창에서 (단축키는 여기서도 돼요)";
+    d.body.append(cv, fb, tip); setTimeout(() => tip.remove(), 6000);
     pw.addEventListener("keydown", onKeyW);
-    pw.addEventListener("resize", () => requestAnimationFrame(() => showCap()));
     pw.addEventListener("pagehide", dock);
-    setTimeout(() => showCap(), 120);
+    const loop = () => {
+      if (pw.closed || PW !== pw) return;
+      try {
+        const dpr = pw.devicePixelRatio || 1, cw = Math.round(pw.innerWidth * dpr), ch = Math.round(pw.innerHeight * dpr);
+        if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; }
+        cx.fillStyle = "#000"; cx.fillRect(0, 0, cw, ch);
+        const vw = V.videoWidth, vh = V.videoHeight;
+        if (vw && vh && V.readyState >= 2) {
+          const s2 = Math.min(cw / vw, ch / vh), dw = vw * s2, dh = vh * s2, dx = (cw - dw) / 2, dy = (ch - dh) / 2;
+          cx.drawImage(V, dx, dy, dw, dh);
+          const im = CAP.querySelector("img");                  // 지금 화면 자막 (원래 창과 같은 그림)
+          if (CAPR && im && im.complete && im.naturalWidth) { const k = dw / CAPR.W; cx.drawImage(im, dx + CAPR.x * k, dy + CAPR.y * k, CAPR.w * k, CAPR.h * k); }
+        }
+      } catch (e) {}
+      pw.requestAnimationFrame(loop);
+    };
+    pw.requestAnimationFrame(loop);
   };
   build();
   try { if (window.getScreenDetails) getScreenDetails().then(() => { try { pw.moveTo(L0, T0); } catch (e) {} }).catch(() => {}); } catch (e) {}
 }
-function dock() {
+function tearBtn() { const on = !!(PW && !PW.closed); $("bTear").textContent = on ? "⧉ 따로 띄운 창 닫기" : "🗗 영상 따로 띄우기"; $("bTear").classList.toggle("on", on); }
+function dock() {                       // 따로 띄운 창 닫기
   if (!PW) return;
   const pw = PW; PW = null;
-  const st = pw.document.getElementById("stage");
-  if (st) { const t = V.currentTime, playing = !V.paused; $("tearPh").before(document.adoptNode(st)); reloadHere(t, playing); }
-  $("tear").style.display = ""; $("tearPh").style.display = "none";
   try { if (!pw.closed) pw.close(); } catch (e) {}
-  requestAnimationFrame(() => { drawTL(); showCap(); });
+  tearBtn();
 }
+$("bTear").onclick = () => { if (PW && !PW.closed) dock(); else detach(screenX + outerWidth + 200, screenY + 80); };
 {
   const T = $("tear"); let td = null;
   const outside = ev => ev.clientX < 0 || ev.clientY < 0 || ev.clientX > innerWidth || ev.clientY > innerHeight;
