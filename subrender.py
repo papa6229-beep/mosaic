@@ -6,6 +6,8 @@ import numpy as np
 ROOT = os.path.dirname(os.path.abspath(__file__))
 STYLE_PATH = os.path.join(ROOT, "settings", "sub_style.json")
 
+BOX_COLOR = "#ffff00"   # 글 상자 기본 글자 색 (화면 subs.html BX_DEF 와 같음)
+
 DEFAULT_STYLE = {
     "font": "NotoSansKR-Medium.otf",   # fonts 폴더 또는 윈도우 글꼴 파일 이름
     "size": 0.046,                     # 글자 크기 = 영상 높이 × size
@@ -227,7 +229,9 @@ class Overlay:
     """자막 목록(cues: [{start,end,ko,nar}], 초 단위)을 프레임 번호로 찾아 YUV 프레임에 입힘. 같은 자막 그림은 한 번만 만듦"""
 
     def __init__(self, cues, W, H, fps, style=None):
-        self.cues = sorted([c for c in cues if (c.get("ko") or "").strip()], key=lambda c: c["start"])
+        cues = [c for c in cues if (c.get("ko") or "").strip()]
+        self.cues = sorted([c for c in cues if not c.get("pos")], key=lambda c: c["start"])
+        self.boxes = [c for c in cues if c.get("pos")]          # 글 상자: 같은 시간에 여러 개, 자막과 함께 입힘
         self.W, self.H, self.fps = W, H, fps
         self.st = style or load_style()
         self.cache = {}
@@ -260,14 +264,14 @@ class Overlay:
         return -1
 
     def render(self, k):
-        """k번째 자막 → (BGR 실수, 투명도, X0, Y0) — 크로마 칸에 맞게 짝수 위치"""
+        """k번째 자막 → (BGR 실수, 투명도, X0, Y0) — 크로마 칸에 맞게 짝수 위치 (k가 ("b", j)면 j번째 글 상자)"""
         if k in self.cache:
             return self.cache[k]
-        c, W, H = self.cues[k], self.W, self.H
+        c, W, H = (self.boxes[k[1]] if isinstance(k, tuple) else self.cues[k]), self.W, self.H
         own = c.get("style") or {}                   # 이 줄만 따로 정한 모양 (없으면 전체 모양)
         st = {**self.st, **own}
         f = self._font() if not ("font" in own or "size" in own) else self._font_of(st)
-        img, X0, Y0 = make_image(c["ko"], bool(c.get("nar")), st, W, H, f)
+        img, X0, Y0 = make_image(c["ko"], bool(c.get("nar")), st, W, H, f, c.get("pos"))
         a = np.asarray(img, np.float32)
         X0, Y0 = max(0, X0 - X0 % 2), max(0, Y0 - Y0 % 2)
         a = a[:max(0, min(a.shape[0], H - Y0)), :max(0, min(a.shape[1], W - X0))]
@@ -282,24 +286,28 @@ class Overlay:
 
     def apply(self, yf, i):
         """프레임 i에 자막이 있으면 입히고 True"""
+        t = (i + 0.5) / self.fps
+        ks = [("b", j) for j, c in enumerate(self.boxes) if c["start"] <= t < c["end"]]
         k = self.at(i)
-        if k < 0:
-            return False
-        bgr, alpha, X0, Y0 = self.render(k)
-        if alpha.size == 0:
-            return False
-        yf.blend(X0, Y0, bgr, alpha)
-        return True
+        if k >= 0:
+            ks.append(k)                              # 자막은 글 상자 위에
+        done = False
+        for k in ks:
+            bgr, alpha, X0, Y0 = self.render(k)
+            if alpha.size:
+                yf.blend(X0, Y0, bgr, alpha)
+                done = True
+        return done
 
 
-def make_image(text, nar, st, W, H, font=None):
+def make_image(text, nar, st, W, H, font=None, pos=None):
     """자막 한 장면 그림 (RGBA) + 영상 안 위치 (X0, Y0). 영상에 입힐 때와 자막 화면 미리보기가 똑같이 이걸 씀
     겹치는 순서 (아래→위): 상자 → 그림자 → 테두리 → 글자(한 색 또는 위→아래 그라데이션)"""
     from PIL import Image, ImageDraw, ImageFont, ImageFilter
     st = {**DEFAULT_STYLE, **(st or {})}
     f = font or ImageFont.truetype(font_path(st["font"]), max(8, int(round(H * st["size"]))))
     fs = f.size
-    lines = [x for l in (text or "").strip().split("\n") for x in _wrap(l)] or [""]
+    lines = (text or "").strip().split("\n") or [""]      # 줄 바꿈은 작업자가 엔터로 나눈 곳만 (방송본부 12/16: 자동 줄 바꿈 없음, 한 줄 최대 18자)
     dlg = len(lines) > 1 and all(l.startswith("-") for l in lines)      # 두 사람 대사: 줄 왼쪽 맞춤 덩어리를 가운데에
     sw = max(1, int(round(fs * st["outline_w"]))) if st["outline_w"] > 0 else 0
     lh = int(round(fs * st["line_gap"]))
@@ -359,8 +367,12 @@ def make_image(text, nar, st, W, H, font=None):
     else:
         rgb = Image.new("RGB", (cw, chh), _rgb(st["color"]))
     img = Image.alpha_composite(img, Image.merge("RGBA", (*rgb.split(), fillm)))
-    X0 = int((W - cw0) / 2) - m
-    Y0 = int(H - H * st["bottom"] - ch0 + int(fs * 0.3)) - m
+    if pos:                                         # 글 상자: 화면 아무 곳 (pos = 가운데 위치, 영상 너비·높이 대비 0~1)
+        X0 = int(W * float(pos[0]) - cw0 / 2) - m
+        Y0 = int(H * float(pos[1]) - ch0 / 2) - m
+    else:
+        X0 = int((W - cw0) / 2) - m
+        Y0 = int(H - H * st["bottom"] - ch0 + int(fs * 0.3)) - m
     if X0 < 0 or Y0 < 0:                            # 화면 밖으로 나간 부분은 잘라 냄
         img = img.crop((max(0, -X0), max(0, -Y0), cw, chh))
         X0, Y0 = max(0, X0), max(0, Y0)
@@ -375,4 +387,7 @@ def cues_of(subs_json):
         return []
     return [{"start": float(l["start"]), "end": float(l["end"]), "ko": l.get("ko", ""), "nar": bool(l.get("nar")),
              "style": {k: v for k, v in (l.get("style") or {}).items() if k in DEFAULT_STYLE}}
-            for l in d.get("lines", []) if (l.get("ko") or "").strip()]
+            for l in d.get("lines", []) if (l.get("ko") or "").strip()] + [
+        {"start": float(b["start"]), "end": float(b["end"]), "ko": b.get("ko", ""), "nar": False, "pos": [float(b.get("x", .5)), float(b.get("y", .5))],
+         "style": {"color": BOX_COLOR, **{k: v for k, v in (b.get("style") or {}).items() if k in DEFAULT_STYLE}}}
+        for b in d.get("boxes", []) if (b.get("ko") or "").strip()]   # 글 상자 (화면 속 일본어 글자 번역 — 원하는 자리에)

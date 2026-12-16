@@ -1337,7 +1337,7 @@ def split_speakers(lines):
     return out
 
 
-MAXL = 16      # 한 줄 최대 글자 수 (방송본부 자막: 보통 8자, 길어도 14자 안팎)
+MAXL = 18      # 한 줄 최대 글자 수 — 방송 기준 띄어쓰기 포함 18자 (방송본부 12/16). 넘으면 엔터로 두 줄 (자동 줄 바꿈 없음)
 _KO_MOAN = re.compile(r"[\s,.!?~…\-]*(?:(?:[아으하응앗읏흐후헉흑음읍앙힝히흣]|하아|으응)+[\s,.!?~…\-]*)+")   # 한국어가 감탄·신음 소리뿐
 _MOAN = re.compile(r"[\sあぁいぃうぅえぇおぉんっッーゝ〜~はハぁふフひヒ…、。！？!?]+")
 
@@ -1493,6 +1493,7 @@ def make_subtitles(src, out_json, job=None, profile=None, retranslate=False, fre
                 old = json.load(open(out_json, encoding="utf-8"))
             except Exception:
                 old = None
+        boxes = (old or {}).get("boxes") or []        # 글 상자는 작업자가 직접 쓴 것 — 자막을 다시 만들어도 남김
         if (old and not retranslate and old.get("asr") == aid and old.get("tr") == tr_id()
                 and old.get("post") != POST_VER and old.get("tr_lines")):
             lines = [dict(l) for l in old["tr_lines"]]          # 번역은 그대로, 정리만 다시 (몇 초)
@@ -1525,7 +1526,7 @@ def make_subtitles(src, out_json, job=None, profile=None, retranslate=False, fre
             t_re = time.time()
             lines = relisten(wav, lines, job)
             times["다시 듣기"] = round(time.time() - t_re)
-            json.dump({"lines": lines, "translated": False, "asr": aid}, open(out_json, "w", encoding="utf-8"), ensure_ascii=False)
+            json.dump({"lines": lines, "translated": False, "asr": aid, **({"boxes": boxes} if boxes else {})}, open(out_json, "w", encoding="utf-8"), ensure_ascii=False)
         elif (old and old.get("asr") == aid and (old.get("asr_lines") or old.get("lines"))
                 and (retranslate or not old.get("translated") or old.get("tr") != tr_id())):
             lines = [dict(l) for l in (old.get("asr_lines") or old["lines"])]   # 받아쓰기는 그대로 → 번역만 다시
@@ -1551,7 +1552,7 @@ def make_subtitles(src, out_json, job=None, profile=None, retranslate=False, fre
                 t_re = time.time()
                 lines = relisten(wav, lines, job)
                 times["다시 듣기"] = round(time.time() - t_re)
-            json.dump({"lines": lines, "translated": False, "asr": aid}, open(out_json, "w", encoding="utf-8"), ensure_ascii=False)
+            json.dump({"lines": lines, "translated": False, "asr": aid, **({"boxes": boxes} if boxes else {})}, open(out_json, "w", encoding="utf-8"), ensure_ascii=False)
         sk = skip_secs(d)
         if sk:                                             # 컷 편집에서 뺀 구간의 줄은 버림 (번역도 안 함)
             lines = [l for l in lines if not any(a <= (l["start"] + l["end"]) / 2 <= b for a, b in sk)]
@@ -1576,7 +1577,7 @@ def make_subtitles(src, out_json, job=None, profile=None, retranslate=False, fre
             lines = snap_times(lines, wav, job)
         json.dump({"lines": lines, "asr_lines": raw, "tr_lines": tr_lines, "translated": True, "asr": aid, "tr": tr_id(),
                    "post": POST_VER, "fix": FIX_VER, "times": times, "claude": dict(LAST_COST) or None,
-                   "profile": prof.get("id"), "profile_name": prof.get("name"), "pver": profiles.version(prof)},
+                   "profile": prof.get("id"), "profile_name": prof.get("name"), "pver": profiles.version(prof), **({"boxes": boxes} if boxes else {})},
                   open(out_json, "w", encoding="utf-8"), ensure_ascii=False)
         _log(job, f"자막 완성 ({len(lines)}줄) · " + " · ".join(f"{k} {v // 60}분 {v % 60}초" for k, v in times.items())
              + (f" · {LAST_COST['model']} 비용 약 ${LAST_COST['usd']:.2f}" if LAST_COST else ""), 100)

@@ -2919,6 +2919,9 @@ def review_subs_save(jid):
             traceback.print_exc()
     threading.Thread(target=_rec, daemon=True).start()
     new = {**old, "lines": lines, "edited": True}
+    bx = body.get("boxes")
+    if isinstance(bx, list):                               # 글 상자 (화면 속 일본어 글자 번역 — 원하는 자리에 입힘)
+        new["boxes"] = [b for b in bx if isinstance(b, dict)]
     import socket
     by = socket.gethostname()
     mk = body.get("markers")
@@ -3961,7 +3964,7 @@ def sub_preview():
     W = int(b.get("W") or round(H * 16 / 9))
     st = b.get("style") or subrender.load_style()
     try:
-        img, x0, y0 = subrender.make_image(b.get("text") or "", bool(b.get("nar")), st, W, H)
+        img, x0, y0 = subrender.make_image(b.get("text") or "", bool(b.get("nar")), st, W, H, pos=b.get("pos"))
     except Exception as e:
         return jsonify(error=str(e)[:200]), 400
     buf = io.BytesIO()
