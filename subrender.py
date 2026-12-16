@@ -308,7 +308,6 @@ def make_image(text, nar, st, W, H, font=None, pos=None):
     f = font or ImageFont.truetype(font_path(st["font"]), max(8, int(round(H * st["size"]))))
     fs = f.size
     lines = (text or "").strip().split("\n") or [""]      # 줄 바꿈은 작업자가 엔터로 나눈 곳만 (방송본부 12/16: 자동 줄 바꿈 없음, 한 줄 최대 18자)
-    dlg = len(lines) > 1 and all(l.startswith("-") for l in lines)      # 두 사람 대사: 줄 왼쪽 맞춤 덩어리를 가운데에
     sw = max(1, int(round(fs * st["outline_w"]))) if st["outline_w"] > 0 else 0
     lh = int(round(fs * st["line_gap"]))
     tmp = ImageDraw.Draw(Image.new("L", (1, 1)))
@@ -329,7 +328,7 @@ def make_image(text, nar, st, W, H, font=None, pos=None):
     strokem = Image.new("L", (cw, chh), 0)
     df, ds = ImageDraw.Draw(fillm), ImageDraw.Draw(strokem)
     for j, l in enumerate(lines):
-        x = ox + pad + sw + 2 + (0 if dlg else (bw - 2 * sw - widths[j]) / 2)
+        x = ox + pad + sw + 2 + (bw - 2 * sw - widths[j]) / 2           # 줄마다 가운데 (하이픈 두 줄도 — 방송본부 12/16)
         y = oy + pad + sw + 2 + j * lh
         df.text((x, y), l, font=f, fill=255)
         if sw and not no_stroke:

@@ -20,7 +20,7 @@
   button.sm{padding:3px 7px;font-size:14px;border-radius:6px}
   main{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(360px,1fr);gap:12px;padding:12px 16px;height:calc(100vh - 54px)}
   @media (max-width:1000px){main{grid-template-columns:1fr;height:auto}}
-  #left{min-width:0}
+  #left{min-width:0;overflow-y:auto;overflow-x:hidden}
   #stage{position:relative;background:#000;border-radius:8px;overflow:hidden;line-height:0}
   #stage video{width:100%;max-height:60vh;display:block;object-fit:contain}
   /* 방송본부 자막 샘플 기준: 가로 가운데, 글자 높이 ≈ 영상 높이 4%, 글자 아래 끝이 영상 아래에서 ≈ 11% 위, 흰 글자 + 얇은 검은 테두리 */
@@ -64,7 +64,7 @@
   .muted{color:var(--sub);font-size:14px}
   input[type=number]{width:72px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:4px 6px;font:inherit}
   #right{display:flex;flex-direction:column;min-height:0}
-  #list{flex:1;overflow:auto;background:var(--panel);border-radius:8px;padding:6px;min-height:300px}
+  #list{position:relative;flex:1;overflow:auto;background:var(--panel);border-radius:8px;padding:6px;min-height:300px}
   .ln{border:1px solid transparent;border-radius:8px;padding:6px 8px;margin-bottom:4px;background:var(--bg)}
   .ln.now{border-color:var(--acc)}
   .ln.sel{border-color:var(--sel);box-shadow:0 0 0 1px var(--sel) inset}
@@ -455,10 +455,17 @@ function render() {
   markHits(); drawTL(); showCap();
 }
 function rowEl(i) { return $("list").querySelector(`.ln[data-i="${i}"]`); }
+function listTo(r, center) {          // 오른쪽 목록만 굴림 (scrollIntoView는 페이지 전체까지 굴려서, 다음 자막으로 넘어갈 때 화면이 아래로 내려갔음)
+  const L0 = $("list"); if (!r) return;
+  const top = r.offsetTop, bot = top + r.offsetHeight;   // #list가 기준(position:relative)
+  if (center) L0.scrollTop = top - (L0.clientHeight - r.offsetHeight) / 2;
+  else if (top < L0.scrollTop) L0.scrollTop = top;
+  else if (bot > L0.scrollTop + L0.clientHeight) L0.scrollTop = bot - L0.clientHeight;
+}
 function setSel(i, seek) {
   if (i < 0 || i >= L.length) return;
   const o = rowEl(sel); if (o) o.classList.remove("sel");
-  sel = i; const r = rowEl(i); if (r) { r.classList.add("sel"); r.scrollIntoView({ block: "nearest" }); }
+  sel = i; const r = rowEl(i); if (r) { r.classList.add("sel"); listTo(r, false); }
   if (seek) { VIEWA = null; V.currentTime = L[i].start + 0.001; tick(); }
   drawTL();
   if (STT === "line" && $("styleBox").style.display === "block") { fillStyle(); showCap(true); }
@@ -549,7 +556,7 @@ function addBox() {
   let y = 0.2; while (BX.some(b => b.start <= t && t < b.end && Math.abs(b.y - y) < 0.05)) y += 0.08;   // 같은 때 다른 글 상자와 안 겹치게 조금 아래로
   const b = { start: t, end: +(t + 3).toFixed(2), ko: "", x: 0.5, y: Math.min(0.9, y) };
   BX.push(b); sortBX(); bsel = BX.indexOf(b); renderBX(); save();
-  const r = $("bxList").querySelector(`[data-j="${bsel}"] textarea`); if (r) { r.scrollIntoView({ block: "nearest" }); r.focus(); }
+  const r = $("bxList").querySelector(`[data-j="${bsel}"] textarea`); if (r) { r.scrollIntoView({ block: "nearest", inline: "nearest" }); r.focus(); }
   msg("글 상자 추가 — 글을 쓰고, 영상 위에서 끌어 자리를 옮겨요 (3초 · 시간은 ←지금으로 조절)", "ok");
 }
 $("bBx").onclick = addBox;
@@ -616,7 +623,7 @@ $("bxl").addEventListener("mousedown", e => {      // 영상 위 글 상자를 �
   const im = e.target.closest("img"); if (!im || e.button !== 0) return;
   e.preventDefault(); e.stopPropagation();
   const j = BX.indexOf(im._b); if (j < 0) return;
-  if (j !== bsel) { selBX(j, false); const r = $("bxList").querySelector(`[data-j="${j}"]`); if (r) r.scrollIntoView({ block: "nearest" }); }
+  if (j !== bsel) { selBX(j, false); const r = $("bxList").querySelector(`[data-j="${j}"]`); if (r) r.scrollIntoView({ block: "nearest", inline: "nearest" }); }
   const rc = $("stage").getBoundingClientRect(), vw = V.videoWidth || 1920, vh = V.videoHeight || 1080;
   let cw = V.clientWidth, ch = cw / (vw / vh); if (ch > V.clientHeight) { ch = V.clientHeight; cw = ch * vw / vh; }
   BXD = { b: im._b, x0: e.clientX, y0: e.clientY, bx: im._b.x, by: im._b.y, cw, ch, moved: false };
@@ -632,7 +639,7 @@ window.addEventListener("mousemove", e => {
 window.addEventListener("mouseup", () => { if (!BXD) return; const d = BXD; BXD = null; if (d.moved) save(); });
 $("bxl").addEventListener("dblclick", e => {       // 두 번 누르면 그 글 상자 글 고치기
   const im = e.target.closest("img"); if (!im) return; const j = BX.indexOf(im._b);
-  const r = $("bxList").querySelector(`[data-j="${j}"] textarea`); if (r) { r.scrollIntoView({ block: "nearest" }); r.focus(); }
+  const r = $("bxList").querySelector(`[data-j="${j}"] textarea`); if (r) { r.scrollIntoView({ block: "nearest", inline: "nearest" }); r.focus(); }
 });
 
 // ---------- 줄 추가 / 나누기 / 합치기 ----------
@@ -644,7 +651,7 @@ $("bAdd").onclick = () => {
   const end = Math.min(t + 2, nx ? nx.start : t + 2);
   L.push({ start: +t.toFixed(2), end: +Math.max(end, t + 0.5).toFixed(2), src: "", lang: L[0]?.lang || "ja", ko: "" });
   sortL(); sel = L.findIndex(l => Math.abs(l.start - +t.toFixed(2)) < 0.005 && !l.ko && !l.src);
-  render(); save(); const r = rowEl(sel); if (r) r.scrollIntoView({ block: "center" });   // 글 칸으로는 안 넘어감 — 고칠 땐 그 줄 글을 누르거나 Enter
+  render(); save(); listTo(rowEl(sel), true);   // 글 칸으로는 안 넘어감 — 고칠 땐 그 줄 글을 누르거나 Enter
   msg(`${sel + 1}번 줄 추가${cut ? " · 앞 줄은 여기까지로 줄였어요" : ""} — 글은 그 줄을 눌러서 적어 주세요 (Enter)`, "ok");
 };
 $("bSplit").onclick = () => {
@@ -730,7 +737,7 @@ function showCap() {
   if (i !== nowIdx) {
     const o = rowEl(nowIdx); if (o) o.classList.remove("now");
     nowIdx = i; const r = rowEl(i);
-    if (r) { r.classList.add("now"); if (!V.paused && $("follow").checked && !$("list").contains(document.activeElement)) r.scrollIntoView({ block: "center" }); }
+    if (r) { r.classList.add("now"); if (!V.paused && $("follow").checked && !$("list").contains(document.activeElement)) listTo(r, true); }
   }
 }
 function tick() {
@@ -1046,7 +1053,7 @@ function findGo(dir) {
   if (!hits.length) return msg("찾는 말이 없어요");
   const cur = sel >= 0 ? sel : (dir > 0 ? -1 : L.length);
   const i = dir > 0 ? (hits.find(i => i > cur) ?? hits[0]) : ([...hits].reverse().find(i => i < cur) ?? hits[hits.length - 1]);
-  setSel(i, true); const r = rowEl(i); if (r) r.scrollIntoView({ block: "center" });
+  setSel(i, true); listTo(rowEl(i), true);
   msg(`찾은 줄 ${hits.indexOf(i) + 1}/${hits.length} — ${i + 1}번 줄`, "ok");
 }
 function openFind() {
