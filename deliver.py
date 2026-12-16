@@ -9,7 +9,7 @@ from fractions import Fraction
 
 W, H = 1920, 1080
 FPS = "30000/1001"
-TIMECODE = "00:00:00:00"
+TIMECODE = "00:00:00;00"   # 29.97 드롭프레임 (방송국 납품 형식, 방송본부 2026-12-16 확인)
 VBV = 597 * 16384                       # 납품 파일의 영상 버퍼 크기 그대로
 LOUD = -24.0                            # 방송 음량 기준 (방송법 제70조의2 · 고시): 평균 -24 LKFS, 허용 ±2dB
 LOUD_TOL = 2.0
@@ -177,10 +177,12 @@ FMT_NOTE = "납품 형식: MXF · MPEG-2 1920x1080 29.97 · 최대 35Mbps · PCM
 
 
 def tc_of(sec):
-    """초 → 납품 타임코드 이름 (29.97 논드롭: 1초 = 30칸)"""
+    """초 → 납품 타임코드 이름 (29.97 드롭프레임: 매분 첫 두 칸 번호를 건너뜀, 10분마다는 건너뛰지 않음)"""
     n = int(round(max(0.0, sec) * 30000 / 1001))
+    d, m = divmod(n, 17982)                          # 10분 = 17982장
+    n += 18 * d + (2 * ((m - 2) // 1798) if m > 2 else 0)
     f, t = n % 30, n // 30
-    return f"{t // 3600:02d}:{t // 60 % 60:02d}:{t % 60:02d}:{f:02d}"
+    return f"{t // 3600:02d}:{t // 60 % 60:02d}:{t % 60:02d};{f:02d}"
 
 
 def cut(src, a, b, job=None, run_prog=None):
@@ -189,7 +191,7 @@ def cut(src, a, b, job=None, run_prog=None):
     if b <= a:
         raise RuntimeError("내보낼 구간이 비어 있어요")
     ta, tb = tc_of(a), tc_of(b)
-    dst = os.path.splitext(src)[0] + f"_구간_{ta.replace(':', '')}-{tb.replace(':', '')}.mxf"
+    dst = os.path.splitext(src)[0] + f"_구간_{ta.replace(':', '').replace(';', '')}-{tb.replace(':', '').replace(';', '')}.mxf"
     tmp = dst + ".part.mxf"
     dur, fps, auds = _probe(src)
     amap = ["-map", "0:a:0", "-map", "0:a:1"] if len(auds) >= 2 else (["-map", "0:a:0", "-map", "0:a:0"] if auds else [])

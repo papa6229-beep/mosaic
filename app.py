@@ -989,6 +989,9 @@ def _ovl_cmd(src, ps, pc, mi, W, H, box, mode, path):
                   f"[m][o]overlay=x={x0}:y={y0}:format=yuv420:alpha=straight:eof_action=repeat[v]")
     ofs = 10 + float(ps / Fraction(fr))
     cont = ["-output_ts_offset", f"{ofs:.9f}", "-muxdelay", "0", "-muxpreload", "0", "-f", "mpegts"] if path.endswith(".ts") else ["-f", "nut"]
+    enc, vf = media.split_vf(enc)                     # 인터레이스 원본: setfield는 그래프 끝에 (-vf와 -filter_complex 동시 사용 불가)
+    if vf:
+        fc = fc[:-3] + "[vpre];[vpre]" + vf + "[v]" if fc.endswith("[v]") else fc
     cmd += ["-filter_complex", fc, "-map", "[v]", "-frames:v", str(oc), "-fps_mode", "passthrough", *enc, *cont, path + ".tmp"]
     return cmd
 

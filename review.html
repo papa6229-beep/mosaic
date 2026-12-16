@@ -2789,14 +2789,17 @@ function setShape(sh) { const ids = selIds().filter(alive); if (!ids.length) { m
 $("bShE").onclick = () => setShape("e"); $("bShR").onclick = () => setShape("r");
 // ---------- 타임코드 (납품 파일 기준 00:00:00:00부터, 1초 30칸 논드롭) ----------
 const TCF = 30000 / 1001;
-function tcOf(g) { const N = Math.max(0, Math.round(g / MF * TCF)), ff = N % 30, t = Math.floor(N / 30);
-  const p = v => String(v).padStart(2, "0"); return `${p(Math.floor(t / 3600))}:${p(Math.floor(t / 60) % 60)}:${p(t % 60)}:${p(ff)}`; }
+function tcOf(g) {                   // 29.97 드롭프레임 표시 (방송국 납품 형식 · 수정본 MXF 타임코드와 같음)
+  let N = Math.max(0, Math.round(g / MF * TCF)); const d = Math.floor(N / 17982), m = N % 17982;
+  N += 18 * d + (m > 1 ? 2 * Math.floor((m - 2) / 1798) : 0);
+  const ff = N % 30, t = Math.floor(N / 30), p = v => String(v).padStart(2, "0");
+  return `${p(Math.floor(t / 3600))}:${p(Math.floor(t / 60) % 60)}:${p(t % 60)};${p(ff)}`; }
 function gFromTC(str) {             // "00:23:10:12", "23:10:12", "00231012" 모두 됨 → 합친 결과 위치
   let d = String(str).trim().replace(/[;.,\s]/g, ":");
   if (/^\d{3,8}$/.test(d)) { d = d.padStart(8, "0"); d = d.match(/../g).join(":"); }
   const ps = d.split(":").filter(x => x !== "").map(Number); if (!ps.length || ps.some(x => !isFinite(x))) return null;
   while (ps.length < 4) ps.unshift(0);
-  const [h, m, s_, f] = ps, N = ((h * 60 + m) * 60 + s_) * 30 + f;
+  const [h, m, s_, f] = ps, tm = h * 60 + m, N = ((h * 60 + m) * 60 + s_) * 30 + f - 2 * (tm - Math.floor(tm / 10));   // 드롭프레임 번호 → 실제 장 번호
   return N * MF / TCF;
 }
 function gotoTC() {

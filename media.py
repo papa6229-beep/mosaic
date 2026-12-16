@@ -311,6 +311,16 @@ def encode_args(info, fmt):
     return ["-c:v", "libx264", "-pix_fmt", _pick_pf("libx264", pf), "-crf", "14", "-preset", "fast"] + color, "H.264 (원본 방식 저장 불가)"
 
 
+def split_vf(args):
+    """압축 설정에서 '-vf 필터'를 빼서 따로 돌려줌 — -filter_complex와 같이 쓰면 ffmpeg가 거부하므로 그 그래프 끝에 붙여 씀"""
+    a, vf = list(args), []
+    while "-vf" in a:
+        i = a.index("-vf")
+        vf.append(a[i + 1])
+        del a[i:i + 2]
+    return a, ",".join(vf)
+
+
 def input_args(info):
     """원본 형식 그대로 넘기는 프레임에 원본의 색 정보를 붙임 → ffmpeg가 색을 다시 계산하지 않고 그대로 저장"""
     if info.get("matrix") == "bt601":

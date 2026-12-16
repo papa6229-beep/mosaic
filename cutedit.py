@@ -402,6 +402,10 @@ def apply(src_out, cut, n, D, ofr, enc, fmt, W, H, info, job, run_prog, hw=False
     stem, ext = os.path.splitext(src_out)
     tmp = stem + ".editing" + ext
     total = sum(float((s[2] - s[1]) / fr) if s[0] == "m" else float(s[3]) for s in seq) - sum(dissolves(cut, seq, fr, D))
+    enc, vf = media.split_vf(enc)                       # 인터레이스 원본: setfield를 그래프 끝에 (-vf와 -filter_complex는 같이 못 씀)
+    vlab = "[v]"
+    if vf:
+        fc.append(f"[v]{vf}[vfo]"); vlab = "[vfo]"
     fcs = ";".join(fc)
     fcp = stem + ".cut.txt"
     if len(fcs) > 7000:                                 # 순서표가 아주 길면 명령 줄이 넘쳐서 파일로
@@ -409,7 +413,7 @@ def apply(src_out, cut, n, D, ofr, enc, fmt, W, H, info, job, run_prog, hw=False
         fopt = ["-/filter_complex", fcp]            # (ffmpeg 7 이상 방식: 파일에서 읽기)
     else:
         fopt = ["-filter_complex", fcs]
-    cmd = [_ff(), "-y", "-loglevel", "error", *inputs, *fopt, "-map", "[v]", *amap,
+    cmd = [_ff(), "-y", "-loglevel", "error", *inputs, *fopt, "-map", vlab, *amap,
            *enc, *acod, *(["-r", ofr] if ext.lower() == ".mxf" else []), *media.mux_args(info, tmp), tmp]
     r = run_prog(cmd, total, job, "빼는 구간·끼워 넣는 영상 반영 중")
     try:
