@@ -1207,6 +1207,16 @@ def fix_japanese(lines, tr, job=None):
     return lines
 
 
+def _looping(ko):
+    """번역기가 같은 낱말을 멈추지 못하고 되풀이했는지 (같은 낱말 5번 넘게 연달아)"""
+    return bool(re.search(r"(\S+)(?:\s+\1){4,}", ko))
+
+
+def _unloop(ko):
+    """되풀이된 낱말은 두 번까지만 남김"""
+    return re.sub(r"(\S+)(?:\s+\1){2,}", r"\1 \1", ko)
+
+
 def translate_lines(lines, job=None, tr=None, f0=None, prof=None, skip_fix=False, title=""):
     """f0: 목소리 높이 기록 (voice.pitch_track). 있으면 줄 안에서 남/여가 바뀌는 곳을 ‖ 로 표시해서 번역기에 넘김"""
     import voice
@@ -1268,6 +1278,25 @@ def translate_lines(lines, job=None, tr=None, f0=None, prof=None, skip_fix=False
             _log(job, f"한국어로 번역 중 {n}/{len(lines)}줄 · 남은 시간 약 {int(left // 60)}분 {int(left % 60)}초 · 번역 모델 초당 {sp_:.0f}토큰, {nc_}번 호출"
                  + (f", 생각함 {th_}번" if th_ else ", 생각 안 함") + (f" · {tr.where}" if getattr(tr, "where", "") else ""),
                  75 + int(n * 24 / max(len(lines), 1)))
+        try:                                              # 같은 말을 끝없이 되풀이한 번역 → 그 줄만 다시 (방송본부 12/17: '안 안 안 …'이 수십 개 자막으로 쪼개짐)
+            for i, l in enumerate(lines):
+                if not _looping(l.get("ko") or ""):
+                    continue
+                _log(job, f"같은 말을 되풀이한 줄 다시 번역 중 ({i + 1}번 줄)", 99)
+                ctx = [(lines[j]["src"], lines[j].get("ko", "")) for j in range(max(0, i - CTX), i)]
+                try:
+                    ko = tr.translate([clean_ja(l["src"])], ctx, l.get("lang", "ja"),
+                                      extra + "\nIMPORTANT: a previous attempt got stuck repeating one word. Translate the line once, short, without repeating.")[0]
+                except Exception as e:
+                    print("되풀이 줄 다시 번역 실패:", e)
+                    ko = ""
+                if ko and not _looping(ko):
+                    l["ko"] = profiles.apply_replace(ko, prof) if prof else ko
+                else:
+                    l["ko"] = _unloop(l.get("ko") or "")
+                    l["tl"] = "loop"
+        except Exception as e:
+            print("되풀이 검사 실패 (건너뜀):", e)
         try:                                              # 일본어 소리가 그대로 한글로 남은 줄 → 그 줄만 뜻으로 다시 번역 (안 되면 '확인 필요' 표시)
             import translit
             redo = [i for i, l in enumerate(lines) if l.get("ko") and translit.hits(l["src"], l["ko"])]
@@ -1313,7 +1342,7 @@ def translate_lines(lines, job=None, tr=None, f0=None, prof=None, skip_fix=False
 
 
 TR_VER = "12"    # 12: 다르게 들은 말도 미리 번역(alt_ko)
-POST_VER = "3"   # 번역 뒤 정리(기호 지우기·나누기 등)만 바뀌면 올림 → 번역 모델을 다시 돌리지 않고 몇 초 만에 다시 정리
+POST_VER = "4"   # 번역 뒤 정리(기호 지우기·나누기 등)만 바뀌면 올림 → 번역 모델을 다시 돌리지 않고 몇 초 만에 다시 정리
 FIX_VER = "1"
 FIX_SEPARATE = False   # 일본어 다듬기를 따로 한 번 더 돌리지 않음 (번역 모델을 두 번 부르느라 2배 걸렸음)    # 일본어 다듬기 방식이 바뀌면 올림 (그대로면 번역 다시 할 때 다듬은 일본어를 다시 씀)     # 번역 방식이 바뀌면 올림 → '번역만 다시 하기' 버튼이 뜸 (받아쓰기는 그대로)
 
@@ -1455,12 +1484,17 @@ def resegment(lines):
     out = []
     for l in lines:
         ko = (l.get("ko") or "").strip().rstrip(".")
+        if _looping(ko):                                # 번역기가 같은 말을 되풀이한 줄 (이미 만든 자막) → 줄이고 '확인 필요'
+            ko = _unloop(ko)
+            l = dict(l, tl="loop")
         if (not ko and _MOAN.fullmatch(l.get("src") or "")) or (ko and _KO_MOAN.fullmatch(ko.replace("\n", " "))):
             continue                                    # 신음·숨소리만 → 자막 안 씀 (방송본부 방식)
         if "\n" in ko or not ko:
             out.append(dict(l, ko=ko))
             continue
         parts = _chunks(ko) if len(ko) > MAXL * 2 else [ko]
+        if len(parts) > 1 and (l["end"] - l["start"]) / len(parts) < 1.0:
+            parts = [ko]                                # 나누면 한 자막이 1초도 안 됨 → 나누지 않음 (0.05초짜리 자막 여러 개가 생기던 문제)
         if len(parts) == 1:
             out.append(dict(l, ko="\n".join(_wrap2(ko))))
             continue
