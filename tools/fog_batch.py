@@ -32,12 +32,22 @@ def main():
         print("'원본…' 으로 시작하는 영상이 없어요.")
         return 1
     import cv2, media, app, cover2
-    cover2.SIZE_K, cover2.BLUR_FRAC, cover2.FEATHER_W = 0.8, 0.3, 0.7          # 첫 화면 기본값 그대로
+    import logging
+    for lg in ("ultralytics", "ultralytics.utils"):          # 'half is deprecated' 안내 문구가 진행 줄을 덮지 않게
+        logging.getLogger(lg).setLevel(logging.ERROR)
+    import warnings
+    warnings.filterwarnings("ignore")
+    SET = os.environ.get("FOG_SET", "")                          # 새설정 비교: 포그일괄비교_새설정.bat 가 넘김
+    cover2.SIZE_K = float(os.environ.get("FOG_SCALE", 0.8))
+    cover2.BLUR_FRAC = float(os.environ.get("FOG_BLUR", 0.3))
+    cover2.FEATHER_W = float(os.environ.get("FOG_FEATHER", 0.7))
     cover2.FEATHER_PX = 200 * cover2.FEATHER_W / 0.7
     cover2.HAIR, cover2.FAST_SCAN, cover2.FAST_SAVE, cover2.HAIR_REACH = True, False, False, 0.8
     job = {}
     app.ensure_model(job)
-    print(f"원본 {len(srcs)}개를 지금 포그 기본 설정으로 블러 처리해요 (하나씩 차례로).")
+    for lg in ("ultralytics", "ultralytics.utils"):          # 모델을 불러온 뒤에도 한 번 더 (불러올 때 설정이 되돌아감)
+        logging.getLogger(lg).setLevel(logging.ERROR)
+    print(f"원본 {len(srcs)}개를 블러 처리해요 (하나씩 차례로) — 크기 {cover2.SIZE_K} · 세기 {cover2.BLUR_FRAC} · 번짐 {cover2.FEATHER_W}" + (f" · 결과 이름: 포그결과{SET}_…" if SET else ""))
     t_all = time.time()
     for k, src in enumerate(srcs, 1):
         rel = os.path.relpath(os.path.dirname(src), base)
@@ -45,7 +55,7 @@ def main():
         os.makedirs(od, exist_ok=True)
         name = os.path.splitext(os.path.basename(src))[0]
         tag = name.split("_", 1)[1] if "_" in name else name
-        dst_small = os.path.join(od, "포그결과_" + tag + ".mp4")
+        dst_small = os.path.join(od, "포그결과" + SET + "_" + tag + ".mp4")
         if os.path.exists(dst_small):
             print(f"[{k}/{len(srcs)}] {rel}\\{name} — 이미 있어서 건너뜀")
             continue
@@ -75,7 +85,7 @@ def main():
                         "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", tmp], check=False)
         if os.path.exists(tmp):
             os.replace(tmp, dst_small)
-        jd = os.path.join(od, "포그자료_" + tag)                  # 원본 모자이크 위치·블러 계획 (작은 파일들)
+        jd = os.path.join(od, "포그자료" + SET + "_" + tag)                  # 원본 모자이크 위치·블러 계획 (작은 파일들)
         os.makedirs(jd, exist_ok=True)
         for f in ("boxes_all.json", "blur_plan.json", "exposures.json", "segments.json"):
             if os.path.exists(os.path.join(work, f)):
