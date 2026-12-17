@@ -521,15 +521,21 @@ $("list").addEventListener("change", e => {
   if (t == null) { e.target.value = fmt(L[i][e.target.dataset.k], 2); return msg("시간은 0:01:02.50 처럼 적어 주세요", "bad"); }
   snap(); setTime(i, e.target.dataset.k, t);
 });
-function setEdge(i, k, t) {          // [ ] 키: 고른 줄 시작·끝을 지금 위치로 — 겹치는 앞·뒤 줄은 지금 위치까지로 줄임 (1번 키 새 줄과 같은 방식, 방송본부 12/17)
-  const l = L[i], t2 = Math.round(Math.max(0, t) * 100) / 100; let cut = 0;
+function setEdge(i, k, t) {          // [ ] 키: 고른 줄 시작·끝을 지금 위치로 — 겹치는 앞·뒤 줄은 지금 위치까지로 줄임, 통째로 덮인 줄은 지움 (1번 키 새 줄과 같은 방식, 방송본부 12/17)
+  const l = L[i], t2 = Math.round(Math.max(0, t) * 100) / 100; let cut = 0; const gone = [];
   L.forEach(o => {
     if (o === l) return;
+    if (k === "start" && o.start < l.start - 0.005 && o.start >= t2 - 0.005 && o.end <= l.end + 0.005) { gone.push(o); return; }   // 앞 줄이 통째로 덮임
+    if (k === "end" && o.start > l.start + 0.005 && o.end <= t2 + 0.005 && o.start >= l.start) { gone.push(o); return; }           // 뒤 줄이 통째로 덮임
     if (k === "start" && o.start < t2 - 0.005 && o.end > t2 + 0.005 && o.start < l.start + 0.005) { o.end = t2; cut++; }    // 앞 줄: 끝을 여기까지
     if (k === "end" && o.start < t2 - 0.005 && o.end > t2 + 0.005 && o.end > l.end - 0.005) { o.start = t2; cut++; }      // 뒤 줄: 시작을 여기부터
   });
-  setTime(i, k, t2);
-  if (cut) msg(`${k === "start" ? "앞" : "뒤"} 줄을 겹치지 않게 ${k === "start" ? "여기까지로 줄였어요" : "여기부터로 줄였어요"}`, "ok");
+  gone.forEach(o => L.splice(L.indexOf(o), 1));
+  sel = L.indexOf(l);
+  setTime(sel, k, t2);
+  const w = k === "start" ? "앞" : "뒤";
+  if (gone.length) msg(`${w} 줄 ${gone.length}개가 통째로 덮여서 지웠어요${cut ? ", 겹친 줄은 줄였어요" : ""} (되돌리기: Ctrl+Z)`, "ok");
+  else if (cut) msg(`${w} 줄을 겹치지 않게 ${k === "start" ? "여기까지로" : "여기부터로"} 줄였어요`, "ok");
 }
 function setTime(i, k, t) {
   const l = L[i];
