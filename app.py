@@ -2897,6 +2897,66 @@ def review_subs_final(jid):
     return jsonify(ok=True, n=len(best), total=len(fin), same=same)
 
 
+@app.post("/review/<jid>/subs/import")
+def review_subs_import(jid):
+    """다른 곳에서 고친 한국어 자막(SRT)을 불러와 지금 자막을 바꿈 (방송본부 12/17: 번역 → SRT 추출 → AI 문맥 수정 → 다시 넣기).
+    이 프로그램에서 받은 '편집 반영' 자막이면 원본 영상 시간으로 되돌려 맞춤. 줄마다 같은 시간의 일본어 원문을 같이 붙여 둠"""
+    d = _jdir(jid)
+    if not d:
+        return jsonify(error="없는 작업"), 404
+    f = request.files.get("srt")
+    if not f:
+        return jsonify(error="자막(SRT) 파일을 골라 주세요"), 400
+    import subs, cutedit
+    tmp = os.path.join(d, "import_upload.srt")
+    f.save(tmp)
+    cues = subs._read_srt(tmp, keep_nl=True)
+    if not cues:
+        return jsonify(error="자막 줄을 하나도 못 읽었어요 (SRT 파일인지 확인)"), 400
+    p = os.path.join(d, "subs.json")
+    sj = json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {}
+    cur = [l for l in (sj.get("lines") or []) if not l.get("del")]
+
+    def ov(x, al):
+        return [a for a in al if min(a["end"], x["end"]) - max(a["start"], x["start"]) > 0.3 * min(a["end"] - a["start"], x["end"] - x["start"], 5)]
+    cands = [cues]
+    try:                                               # 컷 편집 뒤 시간으로 받은 파일이면 원본 시간으로 되돌린 것도 같이 맞춰 봄
+        r = json.load(open(os.path.join(d, "review.json"), encoding="utf-8"))
+        cut = (json.load(open(os.path.join(d, "edits.json"), encoding="utf-8")).get("cut") or {})
+        if cutedit.has_cut(cut, r["n"]):
+            fs = media._fps_str(r["fps"]); D = out_step(r["fps"])
+            mp = cutedit.time_map(cut, r["n"], fs, D, _out_fr(fs, D))
+            back = []
+            for x in cues:
+                ts = [x["start"] + k * 0.02 for k in range(int((x["end"] - x["start"]) / 0.02) + 1)] + [x["end"] - 0.001]
+                vs = [v for v in (mp.inv(t_) for t_ in ts) if v is not None]     # 디졸브·끼운 영상에 걸친 끝은 남는 부분만
+                a_, b_ = (vs[0], vs[-1]) if vs else (None, None)
+                if a_ is not None and b_ is not None and b_ > a_:
+                    back.append(dict(x, start=round(a_, 3), end=round(b_ + 0.001, 3)))
+            if back:
+                cands.append(back)
+    except Exception:
+        traceback.print_exc()
+    def fit(c):                                        # 지금 자막과 시간이 얼마나 잘 겹치는지 (줄마다 가장 잘 맞는 줄의 겹침 비율 합)
+        sc = 0.0
+        for x in c:
+            best = 0.0
+            for a in cur:
+                i_ = min(a["end"], x["end"]) - max(a["start"], x["start"])
+                if i_ > 0:
+                    best = max(best, i_ / (max(a["end"], x["end"]) - min(a["start"], x["start"])))
+            sc += best
+        return sc
+    use = max(cands, key=fit) if cur else cands[0]
+    out = []
+    for x in use:
+        o = ov(x, cur)
+        out.append({"start": x["start"], "end": x["end"], "ko": x["src"],
+                    "src": " ".join((a.get("src") or "").strip() for a in o).strip(),
+                    "lang": (o[0].get("lang") if o else None) or "ja"})
+    return jsonify(ok=True, lines=out, total=len(cues), mapped=use is not cues)
+
+
 @app.post("/review/<jid>/subs")
 def review_subs_save(jid):
     d = _jdir(jid)

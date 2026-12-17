@@ -300,7 +300,7 @@ def ensure_whisperjav(job=None):
     return py
 
 
-def _read_srt(path):
+def _read_srt(path, keep_nl=False):
     lines = []
     if not path or not os.path.exists(path):
         return lines
@@ -312,7 +312,7 @@ def _read_srt(path):
         g = [int(x) for x in m.groups()]
         a = g[0] * 3600 + g[1] * 60 + g[2] + g[3] / 1000
         b = g[4] * 3600 + g[5] * 60 + g[6] + g[7] / 1000
-        text = " ".join(l.strip() for l in blk[m.end():].strip().splitlines() if l.strip())
+        text = ("\n" if keep_nl else " ").join(l.strip() for l in blk[m.end():].strip().splitlines() if l.strip())
         if text and not re.search(r"WhisperJAV\s*\d", text):    # 받아쓰기 프로그램이 끝에 붙이는 자기 이름 줄은 뺌
             lines.append({"start": round(a, 3), "end": round(b, 3), "src": text})
     return lines

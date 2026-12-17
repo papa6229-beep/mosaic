@@ -295,7 +295,14 @@ def time_map(cut, n, fps, D, ofr):
             if hi > lo + 0.05:
                 return o + (lo - a), o + (hi - a)
         return None
+    def inv(y):
+        """편집 결과 시각 → 원본 시각 (끼워 넣은 영상·빠진 곳이면 None) — 편집 반영 자막 파일을 다시 불러올 때"""
+        for a, b, o in marks:
+            if o - 1e-6 <= y < o + (b - a):
+                return a + (y - o)
+        return None
     f.span = span
+    f.inv = inv
     return f
 
 
