@@ -652,6 +652,10 @@ def clean_ko(t):
         p = re.sub(r"\s+([!?])", r"\1", p)                                     # '기분 좋아 !' → '기분 좋아!'
         p = " ".join(w for w in p.split(" ") if not _ko_sound(w)).strip(" ,")   # 하하·흐흐·하하야 같은 소리 낱말은 뺌
         p = re.sub(r"\s*,\s*,", ",", p).strip(" ,")
+        p = re.sub(r"(?<=\d)\.(?=\d)", "\x00", p)                            # 3.5 같은 숫자 속 점은 남김
+        p = re.sub(r"!+\?|\?!+", "?", p)                                         # '?!' → '?'
+        p = re.sub(r"[,.!]+", " ", p).replace("\x00", ".")                      # 쉼표·온점·느낌표는 안 씀 — 물음표·말줄임표만 (방송본부 12/17)
+        p = re.sub(r"\s+\?", "?", re.sub(r"\s{2,}", " ", p)).strip()
         if re.search(r"[가-힣A-Za-z0-9]", p):
             parts.append(p)
     return fix_spelling(" || ".join(parts))
