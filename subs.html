@@ -978,6 +978,8 @@ function seekSoon(t) {               // 끄는 동안 너무 자주 옮기지 �
 }
 $("tlc").addEventListener("mousedown", e => {
   if (e.button !== 0) return;
+  const ae = document.activeElement;                    // 자막 글 고치던 중이면 빠져나옴 (영상 누를 때처럼 — 방송본부 12/17)
+  if (ae && (/TEXTAREA|INPUT|SELECT/.test(ae.tagName) || ae.isContentEditable)) ae.blur();
   const h = tlHit(e); if (!h) return;
   const m = $("tlc")._map;
   e.preventDefault();
