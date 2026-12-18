@@ -285,7 +285,7 @@ $("bResetSubs").onclick = () => {
 $("dlSrc").href = `/review/${JID}/subs.srt?field=src`;
 
 // ---------- 자막 모양 (영상에 입힐 때와 같은 값) ----------
-let ST = { font: "NotoSansKR-Medium.otf", size: 0.046, bottom: 0.096, color: "#ffffff", outline: "#000000", outline_w: 0.05, box: false,
+let ST = { font: "KOMACON.ttf", size: 0.0481, bottom: 0.102, line_gap: 1.18, color: "#ffffff", outline: "#000000", outline_w: 0.05, box: false, shadow: true, shadow_color: "#000000", shadow_alpha: 0.3, shadow_dist: 0.05, shadow_blur: 0.01,
   box_color: "#000000", box_alpha: 0.6, nar_box_alpha: 0.85 }, ST_DEF = null, stT = null;
 function hexA(h, a) { const n = parseInt(h.slice(1), 16); return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; }
 function loadFont() { showCap(true); }        // 미리보기 그림은 생성기가 이 PC 글꼴로 그려서 보내 줌

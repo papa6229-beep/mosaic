@@ -1716,7 +1716,7 @@ def run_job(jid, src, params):
             import cover2
             cover2.SIZE_K = float(params.get("scale", cover2.SIZE_K))
             cover2.BLUR_FRAC = float(params.get("blur", cover2.BLUR_FRAC))
-            cover2.FEATHER_W = float(params.get("feather", 0.7))
+            cover2.FEATHER_W = float(params.get("feather", 0.55))
             cover2.FEATHER_PX = 200 * cover2.FEATHER_W / 0.7       # 첫 화면 '번짐 폭' 막대가 최소 폭도 같이 키우고 줄임
             cover2.HAIR = params.get("hair", "1") == "1"
             cover2.FAST_SCAN = params.get("fast", "0") == "1"

@@ -39,8 +39,8 @@ def main():
     warnings.filterwarnings("ignore")
     SET = os.environ.get("FOG_SET", "")                          # 새설정 비교: 포그일괄비교_새설정.bat 가 넘김
     cover2.SIZE_K = float(os.environ.get("FOG_SCALE", 0.8))
-    cover2.BLUR_FRAC = float(os.environ.get("FOG_BLUR", 0.3))
-    cover2.FEATHER_W = float(os.environ.get("FOG_FEATHER", 0.7))
+    cover2.BLUR_FRAC = float(os.environ.get("FOG_BLUR", 0.2))
+    cover2.FEATHER_W = float(os.environ.get("FOG_FEATHER", 0.55))
     cover2.FEATHER_PX = 200 * cover2.FEATHER_W / 0.7
     cover2.HAIR, cover2.FAST_SCAN, cover2.FAST_SAVE, cover2.HAIR_REACH = True, False, False, 0.8
     job = {}

@@ -9,9 +9,9 @@ STYLE_PATH = os.path.join(ROOT, "settings", "sub_style.json")
 BOX_COLOR = "#ffff00"   # 글 상자 기본 글자 색 (화면 subs.html BX_DEF 와 같음)
 
 DEFAULT_STYLE = {
-    "font": "NotoSansKR-Medium.otf",   # fonts 폴더 또는 윈도우 글꼴 파일 이름
-    "size": 0.046,                     # 글자 크기 = 영상 높이 × size
-    "bottom": 0.096,                   # 자막 아래 끝이 영상 아래에서 영상 높이 × bottom 만큼 위
+    "font": "KOMACON.ttf",             # fonts 폴더 또는 윈도우 글꼴 파일 이름 (방송본부 기준 12/18: 만화진흥원체)
+    "size": 0.0481,                    # 글자 크기 = 영상 높이 × size (1080 영상에서 52)
+    "bottom": 0.102,                   # 자막 아래 끝이 영상 아래에서 영상 높이 × bottom 만큼 위
     "color": "#ffffff",
     "outline": "#000000",
     "outline_w": 0.05,                 # 테두리 두께(바깥쪽) = 글자 크기 × outline_w
@@ -19,17 +19,18 @@ DEFAULT_STYLE = {
     "box_color": "#000000",
     "box_alpha": 0.6,
     "nar_box_alpha": 0.85,             # 나레이션 줄(상자 표시한 줄)의 상자 진하기
-    "line_gap": 1.38,                  # 줄 간격 (글자 크기 배수)
+    "line_gap": 1.18,                  # 줄 간격 (글자 크기 배수)
     # ---- 꾸미기 (기본은 다 꺼짐 → 예전과 똑같이 나옴)
     "fill": "solid",                   # 글자 채우기: solid(한 색) / grad(위→아래 두 색)
     "color2": "#ffd24a",               # 그라데이션 아래쪽 색
-    "shadow": False,                   # 그림자
+    "shadow": True,                    # 그림자
     "shadow_color": "#000000",
-    "shadow_alpha": 0.7,
-    "shadow_dist": 0.06,               # 그림자 거리 = 글자 크기 × (오른쪽 아래로)
-    "shadow_blur": 0.08,               # 그림자 번짐 = 글자 크기 ×
+    "shadow_alpha": 0.3,
+    "shadow_dist": 0.05,               # 그림자 거리 = 글자 크기 × (오른쪽 아래로)
+    "shadow_blur": 0.01,               # 그림자 번짐 = 글자 크기 ×
     "box_pad": 0.45,                   # 상자 안쪽 여백 = 글자 크기 ×
     "box_round": 0.0,                  # 상자 모서리 둥글기 = 글자 크기 ×
+    "std": "1218",                     # 기준 모양 판 — 이 값이 다르면(예전 PC) 한 번만 기준 모양으로 바꿈
 }
 
 # 윈도우에 흔히 있는 한글 글꼴 (있는 것만 목록에 보임)
@@ -41,9 +42,18 @@ WIN_FONTS = [("맑은 고딕", "malgun.ttf"), ("맑은 고딕 굵게", "malgunbd
 def load_style():
     st = dict(DEFAULT_STYLE)
     try:
-        st.update(json.load(open(STYLE_PATH, encoding="utf-8")))
+        saved = json.load(open(STYLE_PATH, encoding="utf-8"))
     except Exception:
-        pass
+        saved = None
+    if saved is not None and saved.get("std") != DEFAULT_STYLE["std"]:
+        # 방송본부 기준 모양(12/18)으로 한 번만 바꿈 — 그 뒤에 고친 모양은 그대로 남음
+        try:
+            json.dump(st, open(STYLE_PATH, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        except Exception:
+            pass
+        return st
+    if saved:
+        st.update(saved)
     return st
 
 
@@ -97,7 +107,7 @@ def font_path(name):
     p = _reg_fonts().get(name)
     if p:
         return p
-    return os.path.join(ROOT, "fonts", DEFAULT_STYLE["font"])
+    return os.path.join(ROOT, "fonts", "NotoSansKR-Medium.otf")   # 그 PC에 없는 글꼴이면 생성기에 들어 있는 본고딕으로
 
 
 FONT_CACHE = os.path.join(ROOT, "settings", "font_list.json")
