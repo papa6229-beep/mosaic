@@ -107,6 +107,8 @@
   <button id="bRetr" title="받아쓰기는 그대로 두고, 고른 컨셉으로 번역만 다시 해요 (지금 고친 자막은 새 번역으로 바뀌어요)">이 컨셉으로 번역 다시</button>
   <button id="bStyle" title="자막 글꼴·크기·위치·색·테두리·상자 (영상에 입힐 때 그대로 들어가요)">자막 모양</button>
   <button id="bTear" title="영상 화면만 따로 창으로 띄워요 — 듀얼 모니터로 옮겨 크게 보거나 F로 전체 화면. 다시 누르거나 그 창을 닫으면 닫혀요">🗗 영상 따로 띄우기</button>
+  <button id="bSafe" title="보호 여백 — 프리미어와 같은 기준선 (바깥: 액션 세이프 90%, 안쪽: 타이틀 세이프 80%). 자막은 안쪽 사각형 안에. 화면에만 보이고 결과 영상에는 안 들어가요">보호 여백</button>
+  <button id="bThird" title="3분할 안내선 — 화면 가로를 3등분하는 세로선 (자막 글자 수 기준). 화면에만 보이고 결과 영상에는 안 들어가요">3분할</button>
   <button id="bWf" title="이 작업(자막·블러·컷 편집·의견)을 작업 파일로 저장해요. 작업 이름·내 이름을 넣으면 방송본부 규칙대로 파일 이름이 붙고, NAS 폴더를 골라 저장해요. 영상은 안 들어가요">작업 파일 저장…</button>
   <button class="main" id="bBurn" title="이 자막을 영상에 입혀서 저장해요. 블러 작업이면 검수한 블러도 같이 한 번에 저장해요">영상에 자막 입혀 저장</button>
   <a class="btn" id="dlBurn" href="#" style="display:none">입힌 영상 받기</a>
@@ -139,10 +141,10 @@
     <div class="r shOnly"><label>번짐</label><input type="range" id="sShB" min="0" max="0.3" step="0.005"><span id="vShB"></span></div>
     <div class="sec">글상자 (자막 뒤 상자)</div>
     <div class="r"><label>모든 자막 상자</label><input type="checkbox" id="sBox"><label style="width:auto;margin-left:10px">색</label><input type="color" id="sBoxC"></div>
-    <div class="r"><label>상자 진하기</label><input type="range" id="sBoxA" min="0.1" max="1" step="0.05"><span id="vBoxA"></span></div>
+    <div class="r"><label>상자 진하기</label><input type="range" id="sBoxA" min="0" max="1" step="0.01"><span id="vBoxA"></span></div>
     <div class="r"><label>안쪽 여백</label><input type="range" id="sPad" min="0.1" max="1.2" step="0.01"><span id="vPad"></span></div>
     <div class="r"><label>모서리 둥글기</label><input type="range" id="sRound" min="0" max="1" step="0.02"><span id="vRound"></span></div>
-    <div class="r"><label>나레이션 상자</label><input type="range" id="sNarA" min="0.3" max="1" step="0.05"><span id="vNarA"></span></div>
+    <div class="r"><label>나레이션 상자</label><input type="range" id="sNarA" min="0" max="1" step="0.01"><span id="vNarA"></span></div>
     <div class="muted" style="font-size:13px;margin:6px 0 10px">줄마다 <b>상자</b> 버튼을 누르면 그 줄만 나레이션처럼 상자가 깔려요 (테두리·그림자 없이).</div>
     <div class="r"><button id="sReset">기본값 (방송본부 샘플)</button><button id="sLineClear" style="display:none">이 줄 따로 정한 모양 지우기</button><span style="flex:1"></span><button id="sClose">닫기</button></div>
   </div>
@@ -153,6 +155,7 @@
       <video id="v" preload="auto" playsinline></video>
       <div id="bxl"></div>
       <div id="cap"></div>
+      <svg id="guide" style="position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;overflow:visible"></svg>
       <div id="vBadge" style="position:absolute;left:10px;top:10px;padding:3px 9px;border-radius:6px;background:rgba(0,0,0,.65);color:#ffb347;font-size:12px;display:none;pointer-events:none"></div>
     </div>
     <div class="ctl">
@@ -380,8 +383,9 @@ $("bRetr").onclick = () => {
 // ---------- 영상에 자막 입혀 저장 ----------
 $("bBurn").onclick = () => {
   if (!confirm("지금 자막을 영상에 입혀서 저장할까요?\n(블러 작업이면 검수한 블러도 같이 한 번에 저장해요. 원본 영상은 그대로 남아요)")) return;
-  clearTimeout(saveT);
-  fetch(`/review/${JID}/subs`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lines: L }) })
+  clearTimeout(saveT); clearTimeout(stT);
+  fetch("/sub-style", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(ST) })   // 화면에 보이는 자막 모양을 먼저 확실히 저장 (방송본부 12/18: 화면과 결과가 다름)
+    .then(() => fetch(`/review/${JID}/subs`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lines: L }) }))
     .then(() => fetch(`/review/${JID}/subs/burn`, { method: "POST" })).then(r => r.json()).then(r => {
       if (r.error) return msg(r.error, "bad");
       $("bBurn").disabled = true; $("dlBurn").style.display = "none";
@@ -703,6 +707,32 @@ document.querySelectorAll("[data-sh]").forEach(b => b.onclick = () => shift(+b.d
 $("bShMinus").onclick = () => shift(-Math.abs(+$("shV").value || 0));
 $("bShPlus").onclick = () => shift(Math.abs(+$("shV").value || 0));
 
+// ---------- 보호 여백 · 3분할 안내선 (편집 화면에만 — 결과 영상에는 안 들어감, 방송본부 12/18) ----------
+let GSAFE = false, GTHIRD = false;
+try { GSAFE = localStorage.getItem("g_safe") === "1"; GTHIRD = localStorage.getItem("g_third") === "1"; } catch (e) {}
+function guideLines(w, h) {           // 영상 칸(가로 w, 세로 h) 기준 선 목록 [x1,y1,x2,y2,색]
+  const out = [], W_ = "rgba(255,255,255,.75)", C_ = "rgba(64,224,208,.9)";
+  if (GSAFE) {
+    for (const f of [0.05, 0.10]) {     // 액션 세이프(90%) · 타이틀 세이프(80%) — 프리미어 기본값
+      const x0 = w * f, y0 = h * f, x1 = w * (1 - f), y1 = h * (1 - f);
+      out.push([x0, y0, x1, y0, W_], [x1, y0, x1, y1, W_], [x1, y1, x0, y1, W_], [x0, y1, x0, y0, W_]);
+    }
+    const tk = Math.max(4, h * 0.012), x0 = w * 0.1, y0 = h * 0.1, x1 = w * 0.9, y1 = h * 0.9;   // 가운데 표시 (프리미어처럼 안쪽 선 가운데에 작은 눈금)
+    out.push([w / 2, y0 - tk, w / 2, y0 + tk, W_], [w / 2, y1 - tk, w / 2, y1 + tk, W_], [x0 - tk, h / 2, x0 + tk, h / 2, W_], [x1 - tk, h / 2, x1 + tk, h / 2, W_]);
+  }
+  if (GTHIRD) for (const f of [1 / 3, 2 / 3]) out.push([w * f, 0, w * f, h, C_]);
+  return out;
+}
+function drawGuide(ox, oy, cw, ch) {
+  const g = $("guide"), key = [GSAFE, GTHIRD, ox, oy, cw, ch].map(v => typeof v === "number" ? v.toFixed(1) : v).join(",");
+  if (g._k === key) return; g._k = key;
+  g.innerHTML = guideLines(cw, ch).map(([a, b, c, d, col]) => `<line x1="${ox + a}" y1="${oy + b}" x2="${ox + c}" y2="${oy + d}" stroke="${col}" stroke-width="1" shape-rendering="crispEdges"/>`).join("");
+}
+function guideBtns() { $("bSafe").classList.toggle("on", GSAFE); $("bThird").classList.toggle("on", GTHIRD); }
+$("bSafe").onclick = () => { GSAFE = !GSAFE; try { localStorage.setItem("g_safe", GSAFE ? "1" : "0"); } catch (e) {} guideBtns(); showCap(); };
+$("bThird").onclick = () => { GTHIRD = !GTHIRD; try { localStorage.setItem("g_third", GTHIRD ? "1" : "0"); } catch (e) {} guideBtns(); showCap(); };
+guideBtns();
+
 // ---------- 화면 자막 / 진행 ----------
 function idxAt(t) {
   let lo = 0, hi = L.length - 1, k = -1;
@@ -753,6 +783,7 @@ function showCap() {
       }).catch(() => { capWant = ""; });
   }
   showBX(ox, oy, cw, W, H);
+  drawGuide(ox, oy, cw, ch);
   if (i !== nowIdx) {
     const o = rowEl(nowIdx); if (o) o.classList.remove("now");
     nowIdx = i; const r = rowEl(i);
@@ -1181,6 +1212,8 @@ function detach(sx, sy) {               // 영상 화면을 다른 창(다른 �
           const im = CAP.querySelector("img");                  // 지금 화면 자막 (원래 창과 같은 그림)
           $("bxl").querySelectorAll("img").forEach(bi => { const q = bi._r; if (q && bi.complete && bi.naturalWidth) { const k = dw / q.W; cx.drawImage(bi, dx + q.x * k, dy + q.y * k, q.w * k, q.h * k); } });   // 글 상자
           if (CAPR && im && im.complete && im.naturalWidth) { const k = dw / CAPR.W; cx.drawImage(im, dx + CAPR.x * k, dy + CAPR.y * k, CAPR.w * k, CAPR.h * k); }
+          const gl = guideLines(dw, dh);                         // 보호 여백 · 3분할 (따로 띄운 창에도)
+          if (gl.length) { cx.lineWidth = Math.max(1, dpr); gl.forEach(([a, b, c, e, col]) => { cx.strokeStyle = col; cx.beginPath(); cx.moveTo(dx + a, dy + b); cx.lineTo(dx + c, dy + e); cx.stroke(); }); }
         }
       } catch (e) {}
       pw.requestAnimationFrame(loop);

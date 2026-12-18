@@ -312,35 +312,48 @@ def make_image(text, nar, st, W, H, font=None, pos=None):
     lh = int(round(fs * st["line_gap"]))
     tmp = ImageDraw.Draw(Image.new("L", (1, 1)))
     widths = [tmp.textlength(l, font=f) for l in lines]
-    bw = int(max(widths)) + 2 * sw
-    bh = lh * (len(lines) - 1) + fs + 2 * sw
     box = st["box"] or nar
-    pad = int(fs * st["box_pad"]) if box else 0
+    pad = int(round(fs * st["box_pad"])) if box else 0
+    no_stroke = box and nar
+    swe = 0 if no_stroke else sw                      # 실제로 그리는 테두리 두께
     sh_on = st["shadow"] and not (box and nar)
     sd, sb = (int(round(fs * st["shadow_dist"])), int(round(fs * st["shadow_blur"]))) if sh_on else (0, 0)
     m = (sd + 3 * sb + 2) if sh_on else 0          # 그림자가 잘리지 않게 바깥 여유
-    cw0, ch0 = bw + 2 * pad + 4, bh + 2 * pad + int(fs * 0.3) + 4      # 예전 그림 크기 (위치 기준)
-    cw, chh = cw0 + 2 * m, ch0 + 2 * m
-    ox, oy = m, m
-    no_stroke = box and nar
+    # ---- 글자 자리는 테두리·상자·여백과 상관없이 고정 (방송본부 12/18: 테두리·상자를 바꿔도 자막은 그대로, 바깥에 생기기만)
+    n = len(lines)
+    if pos:                                         # 글 상자: 화면 아무 곳 (pos = 가운데 위치, 영상 너비·높이 대비 0~1)
+        cx = W * float(pos[0])
+        y1 = H * float(pos[1]) - (lh * (n - 1) + fs) / 2 - 0.15 * fs
+    else:                                           # 아래 자막: 예전 기본 모양(테두리 5%, 상자 없음)과 같은 자리
+        cx = W / 2
+        y1 = H - H * st["bottom"] - lh * (n - 1) - fs - int(round(fs * 0.05)) - 2
+    ys = [y1 + j * lh for j in range(n)]
+    xs = [cx - widths[j] / 2 for j in range(n)]
+    rb = f.getbbox("가힣")                          # 한글 글자의 위·아래 끝 (줄 내용과 상관없이 같은 높이 → 상자 위·아래 여백이 똑같게)
+    ink_t, ink_b = ys[0] + rb[1], ys[-1] + rb[3]
+    ink_l, ink_r = min(xs), max(xs[j] + widths[j] for j in range(n))
+    bx0, by0, bx1, by1 = ink_l - swe - pad, ink_t - swe - pad, ink_r + swe + pad, ink_b + swe + pad   # 상자 (글자 + 테두리 + 같은 여백)
+    e = max(swe, 0) + 4 + int(fs * 0.4)             # 테두리·글자 아래 끝이 잘리지 않게
+    gx0, gy0 = int(min(bx0, ink_l - e)) - m - 1, int(min(by0, ys[0] - e)) - m - 1
+    gx1, gy1 = int(max(bx1, ink_r + e)) + m + 2, int(max(by1, ys[-1] + fs + e)) + m + 2
+    cw, chh = gx1 - gx0, gy1 - gy0
     # 글자 모양(채우기)·테두리 모양을 흑백 그림으로
     fillm = Image.new("L", (cw, chh), 0)
     strokem = Image.new("L", (cw, chh), 0)
     df, ds = ImageDraw.Draw(fillm), ImageDraw.Draw(strokem)
     for j, l in enumerate(lines):
-        x = ox + pad + sw + 2 + (bw - 2 * sw - widths[j]) / 2           # 줄마다 가운데 (하이픈 두 줄도 — 방송본부 12/16)
-        y = oy + pad + sw + 2 + j * lh
+        x, y = xs[j] - gx0, ys[j] - gy0               # 줄마다 가운데 (하이픈 두 줄도 — 방송본부 12/16)
         df.text((x, y), l, font=f, fill=255)
-        if sw and not no_stroke:
-            ds.text((x, y), l, font=f, fill=255, stroke_width=sw, stroke_fill=255)
+        if swe:
+            ds.text((x, y), l, font=f, fill=255, stroke_width=swe, stroke_fill=255)
     img = Image.new("RGBA", (cw, chh), (0, 0, 0, 0))
     if box:
         a = st["nar_box_alpha"] if nar else st["box_alpha"]
         bl = Image.new("RGBA", (cw, chh), (0, 0, 0, 0))
         r = int(fs * st["box_round"])
-        ImageDraw.Draw(bl).rounded_rectangle([ox, oy, ox + cw0 - 1, oy + ch0 - 1], radius=r, fill=_rgb(st["box_color"]) + (int(255 * a),))
+        ImageDraw.Draw(bl).rounded_rectangle([round(bx0 - gx0), round(by0 - gy0), round(bx1 - gx0), round(by1 - gy0)], radius=r, fill=_rgb(st["box_color"]) + (int(round(255 * a)),))
         img = Image.alpha_composite(img, bl)
-    shape = strokem if (sw and not no_stroke) else fillm
+    shape = strokem if swe else fillm
     if sh_on:
         sm = Image.new("L", (cw, chh), 0)
         sm.paste(shape, (sd, sd))
@@ -348,14 +361,14 @@ def make_image(text, nar, st, W, H, font=None, pos=None):
             sm = sm.filter(ImageFilter.GaussianBlur(sb))
         sm = sm.point(lambda v: int(v * st["shadow_alpha"]))
         img = Image.alpha_composite(img, Image.merge("RGBA", (*Image.new("RGB", (cw, chh), _rgb(st["shadow_color"])).split(), sm)))
-    if sw and not no_stroke:
+    if swe:
         img = Image.alpha_composite(img, Image.merge("RGBA", (*Image.new("RGB", (cw, chh), _rgb(st["outline"])).split(), strokem)))
     if st["fill"] == "grad":                       # 글자 위쪽 끝 → 아래쪽 끝으로 두 색이 바뀜 (줄마다)
         col = np.zeros((chh, cw, 3), np.float32)
         c1, c2 = np.array(_rgb(st["color"]), np.float32), np.array(_rgb(st["color2"]), np.float32)
         col[:] = c1
         for j in range(len(lines)):
-            y0 = oy + pad + sw + 2 + j * lh
+            y0 = ys[j] - gy0
             bb = f.getbbox(lines[j] or "가")
             t0, t1 = y0 + bb[1], y0 + bb[3]
             ys = np.arange(max(0, t0), min(chh, t1 + 1))
@@ -366,12 +379,7 @@ def make_image(text, nar, st, W, H, font=None, pos=None):
     else:
         rgb = Image.new("RGB", (cw, chh), _rgb(st["color"]))
     img = Image.alpha_composite(img, Image.merge("RGBA", (*rgb.split(), fillm)))
-    if pos:                                         # 글 상자: 화면 아무 곳 (pos = 가운데 위치, 영상 너비·높이 대비 0~1)
-        X0 = int(W * float(pos[0]) - cw0 / 2) - m
-        Y0 = int(H * float(pos[1]) - ch0 / 2) - m
-    else:
-        X0 = int((W - cw0) / 2) - m
-        Y0 = int(H - H * st["bottom"] - ch0 + int(fs * 0.3)) - m
+    X0, Y0 = gx0, gy0
     if X0 < 0 or Y0 < 0:                            # 화면 밖으로 나간 부분은 잘라 냄
         img = img.crop((max(0, -X0), max(0, -Y0), cw, chh))
         X0, Y0 = max(0, X0), max(0, Y0)

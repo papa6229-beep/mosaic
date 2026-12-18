@@ -3826,6 +3826,11 @@ def _fix_sig(d, burn):
         p = os.path.join(d, f)
         if os.path.exists(p):
             h.update(f.encode() + open(p, "rb").read())
+    if burn:                                       # 자막 모양·글꼴이 바뀌면 예전 수정본을 다시 쓰지 않음 (방송본부 12/18: 화면과 결과 자막 모양이 다름)
+        import subrender
+        stl = subrender.load_style()
+        fp = subrender.font_path(stl.get("font", ""))
+        h.update(json.dumps([stl, fp, os.path.getmtime(fp) if os.path.exists(fp) else 0], sort_keys=True, ensure_ascii=False).encode())
     return h.hexdigest()
 
 
