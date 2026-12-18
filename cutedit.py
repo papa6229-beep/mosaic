@@ -88,6 +88,16 @@ def _atempo(sp):
     return ",".join(fs)
 
 
+def _apad(pre, post, fr):
+    """소리 앞뒤에 무음 채우기 (장 수) — 붙는 자리에서 겹쳐 섞을 여분이 원본에 없을 때"""
+    out = ""
+    if pre > 0:
+        out += f",adelay=delays={int(round(pre / float(fr) * 1000))}:all=1"
+    if post > 0:
+        out += f",apad=pad_dur={post / float(fr):.6f}"
+    return out
+
+
 def split_keys(cut, D=1):
     """편집 추가(나눈 자리) 중 디졸브가 걸린 곳만 → 결과 장 번호 (디졸브가 없으면 나눠도 결과가 같으므로 저장할 때 나누지 않음)"""
     dis = (cut or {}).get("dis") or {}
@@ -270,11 +280,8 @@ def time_map(cut, n, fps, D, ofr):
     """원본 시각(초) → 편집 결과 시각(초) 바꾸는 함수. 빠진 구간이면 None (자막 파일 시간 맞추기용)"""
     seq = plan(cut, n, D, ofr)
     fr = Fraction(ofr)
-    dv = dissolves(cut, seq, fr, D) + [0.0]
-    marks, t = [], 0.0                                  # (원본 시작초, 원본 끝초, 결과 시작초)
+    marks, t = [], 0.0                                  # 디졸브는 붙는 자리 가운데에 걸려서(앞뒤로 반씩) 시간이 당겨지지 않음 (방송본부 12/16)                                  # (원본 시작초, 원본 끝초, 결과 시작초)
     for si, s in enumerate(seq):
-        if si > 0:
-            t -= dv[si - 1]                             # 디졸브: 앞 장면과 겹친 만큼 당겨짐
         if s[0] == "m":
             a, b = s[1], s[2]
             marks.append((float(a * D / Fraction(fps)), float(b * D / Fraction(fps)), t))
@@ -322,12 +329,31 @@ def apply(src_out, cut, n, D, ofr, enc, fmt, W, H, info, job, run_prog, hw=False
             inputs += ["-i", s[1]]
     ins_a = {p: _info(p)["audio"] for p in idx}
     fc, cat = [], ""
+    No = (n + D - 1) // D
+    dv = dissolves(cut, seq, fr, D)
+    # 붙는 자리마다 앞뒤로 늘릴 장 수 (방송본부 12/16: 디졸브는 컷 지점 가운데 — 앞 장면은 컷 뒤로 반, 뒤 장면은 컷 앞으로 반 더 보여 줌)
+    # 소리는 디졸브가 없어도 붙는 자리마다 아주 짧게 겹쳐 섞음(튀는 소리 없애기): 디졸브 길이 또는 2장
+    vpre, vpost = [0] * len(seq), [0] * len(seq)
+    apre, apost = [0] * len(seq), [0] * len(seq)
+    xa = []
+    for k in range(1, len(seq)):
+        dn = int(round(dv[k - 1] * float(fr)))
+        h1 = dn // 2
+        vpost[k - 1], vpre[k] = h1, dn - h1
+        an = dn if dn > 0 else 2
+        a1 = an // 2
+        apost[k - 1], apre[k] = a1, an - a1
+        xa.append(an)
     for k, s in enumerate(seq):
         if s[0] == "m":
             a, b = s[1], s[2]
-            fc.append(f"[0:v]trim=start_frame={a}:end_frame={b},setpts=PTS-STARTPTS,format={fmt},setsar=1,settb=AVTB[v{k}]")
+            ra, rb = min(vpre[k], a), min(vpost[k], No - b)        # 원본에 있는 앞뒤 여분 (없으면 끝 장면을 잠깐 멈춰 채움)
+            pad = "" if (ra == vpre[k] and rb == vpost[k]) else f",tpad=start={vpre[k] - ra}:stop={vpost[k] - rb}:start_mode=clone:stop_mode=clone"
+            fc.append(f"[0:v]trim=start_frame={a - ra}:end_frame={b + rb},setpts=PTS-STARTPTS{pad},format={fmt},setsar=1,settb=AVTB[v{k}]")
+            sa, sb = min(apre[k], a), min(apost[k], No - b)
             for j in range(len(auds)):
-                fc.append(f"[0:a:{j}]atrim=start={float(a / fr):.6f}:end={float(b / fr):.6f},asetpts=PTS-STARTPTS[a{k}_{j}]")
+                fc.append(f"[0:a:{j}]atrim=start={float((a - sa) / fr):.6f}:end={float((b + sb) / fr):.6f},asetpts=PTS-STARTPTS"
+                          + _apad(apre[k] - sa, apost[k] - sb, fr) + f"[a{k}_{j}]")
         else:
             i, nf, du = idx[s[1]], s[2], float(s[3])        # nf = 원본에서 쓰는 장 수 · du = 결과에서의 길이(초, 속도 반영)
             sf = s[4] if len(s) > 4 else 0                  # 끼워 넣는 영상 안에서 시작 장 (그 안에서 뺀 곳이 있으면 남긴 조각마다)
@@ -338,10 +364,11 @@ def apply(src_out, cut, n, D, ofr, enc, fmt, W, H, info, job, run_prog, hw=False
             fd = ins_fade(cut, s[5]) if len(s) > 5 else None   # 끼워 넣은 영상: 처음 조각은 서서히 나타나기, 마지막 조각은 서서히 사라지기
             fx = ""
             off = len(s) > 5 and bool((((cut or {}).get("ins") or [])[s[5]] or {}).get("off"))   # 꺼 둔 영상: 같은 길이의 검정 화면·무음
+            vpad = f",tpad=start={vpre[k]}:stop={vpost[k]}:start_mode=clone:stop_mode=clone" if (vpre[k] or vpost[k]) else ""
             if off:
-                fc.append(f"color=c=black:s={W}x{H}:r={ofr}:d={du + 1:.6f},setsar=1,trim=end_frame={nfo},setpts=PTS-STARTPTS,format={fmt},settb=AVTB[v{k}]")
+                fc.append(f"color=c=black:s={W}x{H}:r={ofr}:d={du + 1:.6f},setsar=1,trim=end_frame={nfo},setpts=PTS-STARTPTS{vpad},format={fmt},settb=AVTB[v{k}]")
                 for j, A in enumerate(auds):
-                    fc.append(f"anullsrc=r={A['sr']}:cl={A['layout']},atrim=end={du:.6f},asetpts=PTS-STARTPTS[a{k}_{j}]")
+                    fc.append(f"anullsrc=r={A['sr']}:cl={A['layout']},atrim=end={du:.6f},asetpts=PTS-STARTPTS{_apad(apre[k], apost[k], fr)}[a{k}_{j}]")
                 cat += f"[v{k}]" + "".join(f"[a{k}_{j}]" for j in range(len(auds)))
                 continue
             if fd:
@@ -353,42 +380,43 @@ def apply(src_out, cut, n, D, ofr, enc, fmt, W, H, info, job, run_prog, hw=False
             fc.append(f"[{i}:v]scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1,"
                       f"fps={ofr},trim=start_frame={sf}:end_frame={sf + nf},setpts=PTS-STARTPTS"
                       + ("" if sp == 1 else f",setpts=PTS/{sp:.6f},fps={ofr},trim=end_frame={nfo},setpts=PTS-STARTPTS")
-                      + f"{fx},format={fmt},settb=AVTB[v{k}]")
+                      + f"{fx}{vpad},format={fmt},settb=AVTB[v{k}]")
             for j, A in enumerate(auds):
                 if ins_a[s[1]]:                         # 끼워 넣는 영상의 소리 (없으면 무음)
                     fc.append(f"[{i}:a:0]aresample={A['sr']},aformat=channel_layouts={A['layout']},apad,"
                               f"atrim=start={ss:.6f}:end={ss + dus:.6f},asetpts=PTS-STARTPTS"
-                              + ("" if sp == 1 else f",{_atempo(sp)},apad,atrim=end={du:.6f},asetpts=PTS-STARTPTS") + f"[a{k}_{j}]")
+                              + ("" if sp == 1 else f",{_atempo(sp)},apad,atrim=end={du:.6f},asetpts=PTS-STARTPTS") + _apad(apre[k], apost[k], fr) + f"[a{k}_{j}]")
                 else:
-                    fc.append(f"anullsrc=r={A['sr']}:cl={A['layout']},atrim=end={du:.6f}[a{k}_{j}]")
+                    fc.append(f"anullsrc=r={A['sr']}:cl={A['layout']},atrim=end={du:.6f}{_apad(apre[k], apost[k], fr)}[a{k}_{j}]")
         cat += f"[v{k}]" + "".join(f"[a{k}_{j}]" for j in range(len(auds)))
     fds = fades(cut)
     vks = vol_keys(cut)
     AO = "aq" if vks else "ao"                          # 볼륨 선이 있으면 이어 붙인 소리에 한 번 더 (아래)
-    dv = dissolves(cut, seq, fr, D)
     vout = "vc" if fds else "v"
-    if not any(dv):
-        fc.append(f"{cat}concat=n={len(seq)}:v=1:a={len(auds)}[{vout}]" + "".join(f"[{AO}{j}]" for j in range(len(auds))))
-    else:                                               # 디졸브가 있으면 한 조각씩 이어 붙임: 디졸브 자리는 겹쳐 섞고(화면 xfade·소리 acrossfade), 아니면 그냥 이어 붙임
-        lens = [float((s_[2] - s_[1]) / fr) if s_[0] == "m" else float(s_[3]) for s_ in seq]
-        cv, ca, L = "[v0]", [f"[a0_{j}]" for j in range(len(auds))], lens[0]
+    lens = [float((s_[2] - s_[1]) / fr) if s_[0] == "m" else float(s_[3]) for s_ in seq]
+    if len(seq) == 1:
+        fc.append(f"[v0]null[{vout}]")
+        for j in range(len(auds)):
+            fc.append(f"[a0_{j}]anull[{AO}{j}]")
+    else:
+        # 화면: 디졸브 자리는 겹쳐 섞고(앞뒤로 늘린 만큼이라 전체 길이는 그대로), 아니면 그냥 이어 붙임
+        cv, L = "[v0]", lens[0] + float(vpost[0] / fr)
         for k in range(1, len(seq)):
-            d = dv[k - 1]
-            last = k == len(seq) - 1
-            nv = f"[{vout}]" if last else f"[xv{k}]"
-            na = [(f"[{AO}{j}]" if last else f"[xa{k}_{j}]") for j in range(len(auds))]
+            nv = f"[{vout}]" if k == len(seq) - 1 else f"[xv{k}]"
+            d = (vpost[k - 1] + vpre[k]) / float(fr)
             if d > 0:
                 fc.append(f"{cv}[v{k}]xfade=transition=fade:duration={d:.6f}:offset={L - d:.6f}{nv}")
-                for j in range(len(auds)):
-                    fc.append(f"{ca[j]}[a{k}_{j}]acrossfade=d={d:.6f}:c1=tri:c2=tri{na[j]}")
-                L += lens[k] - d
             else:
-                fc.append(f"{cv}" + "".join(ca) + f"[v{k}]" + "".join(f"[a{k}_{j}]" for j in range(len(auds)))
-                          + f"concat=n=2:v=1:a={len(auds)}{nv}" + "".join(na))
-                L += lens[k]
-            cv, ca = nv, na
-        if len(seq) == 1:
-            fc.append(f"[v0]" + "".join(ca) + f"concat=n=1:v=1:a={len(auds)}[{vout}]" + "".join(f"[ao{j}]" for j in range(len(auds))))
+                fc.append(f"{cv}[v{k}]concat=n=2:v=1:a=0{nv}")
+            L += lens[k] + float((vpre[k] + vpost[k]) / fr) - d
+            cv = nv
+        # 소리: 붙는 자리마다 겹쳐 섞음 (디졸브 자리 = 디졸브 길이, 아니면 2장 — 컷 지점 소리 튐 없애기)
+        for j in range(len(auds)):
+            ca = f"[a0_{j}]"
+            for k in range(1, len(seq)):
+                na = f"[{AO}{j}]" if k == len(seq) - 1 else f"[xa{k}_{j}]"
+                fc.append(f"{ca}[a{k}_{j}]acrossfade=d={xa[k - 1] / float(fr):.6f}:c1=tri:c2=tri{na}")
+                ca = na
     if vks:                                             # 소리 볼륨 선: 점 사이는 서서히 커지거나 작아짐
         ex = vol_expr(vks)
         for j in range(len(auds)):
@@ -408,7 +436,7 @@ def apply(src_out, cut, n, D, ofr, enc, fmt, W, H, info, job, run_prog, hw=False
             acod += [f"-c:a:{j}", "aac", f"-b:a:{j}", str(A["br"] or 256000)]
     stem, ext = os.path.splitext(src_out)
     tmp = stem + ".editing" + ext
-    total = sum(float((s[2] - s[1]) / fr) if s[0] == "m" else float(s[3]) for s in seq) - sum(dissolves(cut, seq, fr, D))
+    total = sum(float((s[2] - s[1]) / fr) if s[0] == "m" else float(s[3]) for s in seq)
     enc, vf = media.split_vf(enc)                       # 인터레이스 원본: setfield를 그래프 끝에 (-vf와 -filter_complex는 같이 못 씀)
     vlab = "[v]"
     if vf:

@@ -65,6 +65,12 @@ def merge_work(mine, theirs):
         if r not in cr or (v or {}).get("at", 0) > (cr[r] or {}).get("at", 0):
             cr[r] = v
     out["credits"] = cr
+    lk = dict(mine.get("lock") or {})                     # 작업 잠금: 부분마다 나중에 바꾼 쪽
+    for k, v in (theirs.get("lock") or {}).items():
+        if k not in lk or (v or {}).get("at", 0) > (lk[k] or {}).get("at", 0):
+            lk[k] = v
+    if lk:
+        out["lock"] = lk
     return out
 
 

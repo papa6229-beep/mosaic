@@ -2361,12 +2361,12 @@ def workfiles_hide():
     return jsonify(ok=True)
 
 
-def _win_file_dialog(save, title, init_dir="", init_name=""):
+def _win_file_dialog(save, title, init_dir="", init_name="", flt="작업 파일 (*.fog)|*.fog"):
     """윈도우 파일 고르기 창 (저장: 다른 이름으로 저장 창 / 열기: 파일 열기 창). 고른 경로, 취소면 ''"""
     q = lambda v: str(v).replace("'", "''")
     kind = "SaveFileDialog" if save else "OpenFileDialog"
     ps = ("[Console]::OutputEncoding=[Text.Encoding]::UTF8;Add-Type -AssemblyName System.Windows.Forms;"
-          f"$d=New-Object System.Windows.Forms.{kind};$d.Title='{q(title)}';$d.Filter='작업 파일 (*.fog)|*.fog';"
+          f"$d=New-Object System.Windows.Forms.{kind};$d.Title='{q(title)}';$d.Filter='{q(flt)}';"
           + (f"$d.InitialDirectory='{q(init_dir)}';" if init_dir else "")
           + (f"$d.FileName='{q(init_name)}';$d.OverwritePrompt=$true;" if save else "")
           + "$f=New-Object System.Windows.Forms.Form;$f.TopMost=$true;$f.ShowInTaskbar=$false;$f.Opacity=0;"
@@ -2904,6 +2904,8 @@ def review_subs_import(jid):
     d = _jdir(jid)
     if not d:
         return jsonify(error="없는 작업"), 404
+    if _locks(d)["subs"]:
+        return jsonify(error="잠긴 작업이에요 (자막) — 잠금을 풀어야 불러올 수 있어요"), 423
     f = request.files.get("srt")
     if not f:
         return jsonify(error="자막(SRT) 파일을 골라 주세요"), 400
@@ -2962,6 +2964,8 @@ def review_subs_save(jid):
     d = _jdir(jid)
     if not d:
         return jsonify(error="없는 작업"), 404
+    if _locks(d)["subs"]:
+        return jsonify(error="잠긴 작업이에요 (자막) — 잠금을 풀어야 고칠 수 있어요", locked=True), 423
     body = request.get_json(silent=True) or {}
     lines = body.get("lines")
     if not isinstance(lines, list):
@@ -3323,17 +3327,105 @@ def jobs_list():
     return jsonify(out[:30])
 
 
+# ---------- 작업 기록 자동 백업 (방송본부 12/16: jobs 폴더를 지운 뒤 다시 열면 '없는 작업' 오류) ----------
+# 작업마다 작업 파일(.fog, 영상 빼고 블러·자막·컷 편집 기록만 · 몇 MB)을 jobs 밖 backup 폴더에 몇 분마다 저장해 둠.
+# jobs를 지워도 같은 주소(또는 작업 목록)로 들어오면 백업에서 같은 작업 번호로 되살림 (원본 영상은 NAS 원래 자리에서 찾음)
+BACKUP = os.path.join(BASE, "backup")
+_bk_seen = {}
+
+
+def _backup_once():
+    import workfile
+    os.makedirs(BACKUP, exist_ok=True)
+    for jid in os.listdir(JOBS) if os.path.isdir(JOBS) else []:
+        d = os.path.join(JOBS, jid)
+        if not os.path.exists(os.path.join(d, "review.json")):
+            continue
+        try:
+            mt = max(os.path.getmtime(os.path.join(d, f)) for f in os.listdir(d)
+                     if f.lower().endswith((".json", ".txt")) and f not in workfile.SKIP)
+        except ValueError:
+            continue
+        bp = os.path.join(BACKUP, jid + workfile.EXT)
+        if _bk_seen.get(jid) == mt or (os.path.exists(bp) and os.path.getmtime(bp) >= mt):
+            _bk_seen[jid] = mt
+            continue
+        try:
+            data, parts = workfile.save(d)
+            if parts:
+                open(bp + ".part", "wb").write(data)
+                os.replace(bp + ".part", bp)
+            _bk_seen[jid] = mt
+        except Exception:
+            pass
+    cut = time.time() - 90 * 86400                             # 90일 넘게 안 바뀐 백업은 정리
+    for f in os.listdir(BACKUP):
+        try:
+            if os.path.getmtime(os.path.join(BACKUP, f)) < cut:
+                os.remove(os.path.join(BACKUP, f))
+        except OSError:
+            pass
+
+
+def _backup_loop():
+    while True:
+        try:
+            _backup_once()
+        except Exception:
+            pass
+        time.sleep(120)
+
+
+def _restore(jid):
+    """백업에서 작업 되살리기 → (True, None) 또는 (False, 사람이 읽을 이유)"""
+    import workfile, shutil
+    jid = os.path.basename(jid)
+    bp = os.path.join(BACKUP, jid + workfile.EXT)
+    if not os.path.exists(bp):
+        return False, "이 작업의 기록(백업)이 없어요."
+    try:
+        meta, files = workfile.read(open(bp, "rb").read())
+    except Exception as e:
+        return False, f"백업을 읽지 못했어요: {e}"
+    src = workfile.find_src(JOBS, meta, [])
+    if not src:
+        return False, f"원본 영상을 찾지 못했어요: {meta.get('src') or meta.get('name')}"
+    d = os.path.join(JOBS, jid)
+    os.makedirs(d, exist_ok=True)
+    for f, b in files.items():
+        if "/" not in f and "\\" not in f and not os.path.exists(os.path.join(d, f)):
+            workfile._write(d, f, b)
+    if meta.get("wid") and not os.path.exists(os.path.join(d, "work.json")):
+        workfile.put_work(d, {"wid": meta["wid"], "title": meta.get("title", ""), "credits": {}})
+    if not os.path.exists(os.path.join(d, "review.json")):
+        return False, "백업에 작업 정보가 없어요."
+    workfile._fix_review(d, src, os.path.getsize(src))
+    return True, None
+
+
+def _gone_page(jid, why):
+    return Response(f"""<!doctype html><meta charset=utf-8><title>작업을 열 수 없어요</title>
+<body style="font-family:sans-serif;background:#1c1917;color:#e7e5e4;padding:40px;line-height:1.7">
+<h2>이 작업은 이 PC에서 지워졌어요</h2><p>{why}</p>
+<p>작업 파일(.fog)이 있으면 첫 화면의 <b>[작업 파일 열기]</b>로 다시 열 수 있어요.</p>
+<p><a href="/" style="color:#fbbf24">첫 화면으로</a></p></body>""", status=404, mimetype="text/html")
+
+
 @app.get("/review/<jid>")
 def review_page(jid):
     if not _jdir(jid):
-        return "검수할 수 있는 작업이 아니에요 (이번 버전 이후에 만든 작업만 돼요)", 404
+        ok, why = _restore(jid)
+        if not ok:
+            return _gone_page(jid, why)
     return Response(open(os.path.join(BASE, "review.html"), encoding="utf-8").read(), mimetype="text/html")
 
 
 @app.get("/review/<jid>/subtitles")
 def subs_page(jid):
     if not _jdir(jid):
-        return "없는 작업이에요", 404
+        ok, why = _restore(jid)
+        if not ok:
+            return _gone_page(jid, why)
     return Response(open(os.path.join(BASE, "subs.html"), encoding="utf-8").read(), mimetype="text/html")
 
 
@@ -3421,9 +3513,12 @@ def _proxy_job(jid, src, dst, n, h=540):
     """브라우저가 바로 못 트는 영상(MXF 등)은 검수용 가벼운 미리보기 영상(소리 포함)을 만듦 (프레임 수·속도는 그대로)"""
     tmp = dst + ".part.mp4"
     try:
+        # 그래픽카드 인코더가 되면 그걸로 (방송본부 12/16: NAS 영상 미리보기 만들기가 너무 오래 걸림 — CPU보다 몇 배 빠름)
+        gpu = encoder_args()[0][1] == "h264_nvenc"
+        venc = (["-c:v", "h264_nvenc", "-preset", "p1", "-rc", "vbr", "-cq", "28" if h <= 540 else "21", "-b:v", "0", "-g", "15"] if gpu
+                else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "26" if h <= 540 else "20", "-g", "15"])
         p = subprocess.Popen([ffmpeg_exe(), "-y", "-loglevel", "error", "-progress", "pipe:1", "-hwaccel", "auto", "-i", src, "-map", "0:v:0",
-                              "-vf", f"scale=-2:{h}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "26" if h <= 540 else "20", "-g", "15",
-                              "-pix_fmt", "yuv420p"] + _audio_args(src, 0) + [tmp],
+                              "-vf", f"scale=-2:{h}"] + venc + ["-pix_fmt", "yuv420p"] + _audio_args(src, 0) + [tmp],
                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         for line in p.stdout:
             if line.startswith("frame="):
@@ -3662,6 +3757,22 @@ def clips_list():
     return jsonify(out + rows[:40])
 
 
+@app.post("/clips/pick")
+def clips_pick():
+    """끼워 넣을 영상을 파일 고르기 창으로 (NAS 어느 폴더든) — 복사하지 않고 그 자리 그대로 씀 (방송본부 12/16: 끌어 올리면 너무 오래 걸림)"""
+    s_ = _app_set()
+    try:
+        p = _win_file_dialog(False, "끼워 넣을 영상 고르기 (NAS 그대로 — 복사 안 함)", s_.get("clip_dir") or "", "",
+                             "영상 (*.mxf;*.mp4;*.mov;*.mts;*.m2ts;*.ts;*.avi;*.mkv)|*.mxf;*.mp4;*.mov;*.mts;*.m2ts;*.ts;*.avi;*.mkv|모든 파일 (*.*)|*.*")
+    except Exception as e:
+        return jsonify(error=f"파일 고르는 창을 못 띄웠어요: {e}"), 500
+    if not p:
+        return jsonify(cancel=True)
+    s_["clip_dir"] = os.path.dirname(p)
+    _put_set(s_)
+    return jsonify(kind="path", name=os.path.basename(p), path=p)
+
+
 @app.post("/clips")
 def clips_add():
     """공통 영상 올리기 (파일) 또는 경로 확인 (path)"""
@@ -3808,11 +3919,45 @@ def review_generate(jid):
     return jsonify(ok=True, job=jid, mode=mode)
 
 
+def _locks(d):
+    """작업 잠금 {blur: bool, subs: bool} — 작업이 끝나면 다른 작업자가 실수로 못 고치게 (방송본부 12/16). 작업 파일로 같이 넘어감"""
+    import workfile
+    lk = (workfile.work(d).get("lock") or {})
+    return {k: bool((lk.get(k) or {}).get("on")) for k in ("blur", "subs")}
+
+
+@app.get("/review/<jid>/lock")
+def lock_get(jid):
+    d = _jdir(jid)
+    if not d:
+        return jsonify(error="없는 작업"), 404
+    return jsonify(_locks(d))
+
+
+@app.post("/review/<jid>/lock")
+def lock_set(jid):
+    import workfile
+    d = _jdir(jid)
+    if not d:
+        return jsonify(error="없는 작업"), 404
+    b = request.get_json(silent=True) or {}
+    part = b.get("part")
+    if part not in ("blur", "subs"):
+        return jsonify(error="잠글 부분이 이상해요"), 400
+    w = workfile.work(d)
+    me = _me()
+    w.setdefault("lock", {})[part] = {"on": bool(b.get("on")), "at": time.time(), "by": me["name"] or me["pc"]}
+    workfile.put_work(d, w)
+    return jsonify(_locks(d))
+
+
 @app.post("/review/<jid>/edits")
 def review_save(jid):
     d = _jdir(jid)
     if not d:
         return jsonify(error="없는 작업"), 404
+    if _locks(d)["blur"]:
+        return jsonify(error="잠긴 작업이에요 (블러·컷 편집) — 잠금을 풀어야 고칠 수 있어요", locked=True), 423
     json.dump(request.get_json(force=True), open(os.path.join(d, "edits.json"), "w"))
     return jsonify(ok=True)
 
@@ -4066,6 +4211,7 @@ if __name__ == "__main__":
         pass
     print(f"\n  모자이크 생성기:  http://127.0.0.1:{port}\n")
     threading.Thread(target=_check_latest, daemon=True).start()
+    threading.Thread(target=_backup_loop, daemon=True).start()
     if os.environ.get("MOSAIC_CLOSE_WITH_PAGE") != "0":      # 생성기 화면(브라우저)을 모두 닫으면 같이 꺼짐 (어떻게 켰든)
         threading.Thread(target=_watch_pages, daemon=True).start()
     app.run(host="127.0.0.1", port=port, threaded=True)

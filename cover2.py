@@ -834,6 +834,8 @@ ASPECT_MAX = 1.6    # 블러 타원의 길쭉함 한도 (1 = 원)
 DEAD = 0.25         # 가려야 할 곳 중심이 블러 중심에서 (블러 짧은 반지름 × 이 값) 안에서 움직이면 블러는 가만히
 POS_SMOOTH = 10     # 위치 다듬기 (프레임)
 SIZE_GLIDE = 15     # (예전)
+FADE_N = 5  # 블러 앞뒤로 서서히 나타나고 사라지는 장 수 (방송본부 12/16: 기본 5프레임, 블러마다 검수 화면에서 고치거나 0으로 지움)
+            #  화면이 바뀌는 자리(장면 전환)는 넘지 않음 — 처음 계획 때 장면마다 쓸 수 있는 장 수(cin·cout)를 적어 둠
 FADE = ()   # 블러 앞뒤 자동 페이드 없음 (예전: 20→50→80%) — 컷 자리에 잔상이 남아서 뺌. 필요하면 검수 화면 투명도로
 HAIR_BAND = 0.3     # 모자이크 가장자리에서 (모자이크 짧은 변 × 이 값) 안의 털은 무조건 덮음
 HAIR_BAND_MAX = 90  # 그 거리 최대 (픽셀)
@@ -1026,6 +1028,9 @@ def plan(per, info, n, fw=1920, fh=1080):
                 seg_e.append(el)
             done_segs.append((frames[a], frames[b - 1], seg_e[0], seg_e[-1], bool(items[a][2])))
             segtab[sid] = {"start": frames[a], "end": frames[b - 1], "track": f"{key[0]}{key[1]}"}
+            f0_, f1_ = frames[a], frames[b - 1]            # 앞뒤 서서히(FADE_N장)를 화면이 바뀌기 전까지만 — 같은 장면 안에서 쓸 수 있는 장 수
+            segtab[sid]["cin"] = next((k for k in range(FADE_N, 0, -1) if f0_ - k >= 0 and not any(cutf[f0_ - k + 1:f0_ + 1])), 0)
+            segtab[sid]["cout"] = next((k for k in range(FADE_N, 0, -1) if f1_ + k < n and not any(cutf[f1_ + 1:f1_ + k + 1])), 0)
         # 나타날 때·사라질 때·크기가 바뀔 때 부드럽게 (방송본부 방식: 0→20→50→80→100%, 1프레임씩)
         for j, (f0, f1, e0, e1, cut0) in enumerate(done_segs):
             joined = j > 0 and done_segs[j - 1][1] == f0 - 1 and not cut0
@@ -1514,7 +1519,7 @@ def apply_edits(ells, segtab, edits, n):
             if ed is None:
                 out[i].append(tuple(e))
                 continue
-            if ed.get("del"):
+            if ed.get("del") or ed.get("off"):
                 continue
             st = segtab[sid]
             a, b = int(ed.get("start", st["start"])), int(ed.get("end", st["end"]))
@@ -1528,7 +1533,7 @@ def apply_edits(ells, segtab, edits, n):
             kb, kf, op = look_at(ed, i)
             out[i].append((c, A, e[2] * op / 100.0, sid, kb, kf, ed.get("shape") or "e"))
     for sid, ed in se.items():
-        if ed.get("del") or sid not in segtab or segtab[sid] is None or sid not in first:
+        if ed.get("del") or ed.get("off") or sid not in segtab or segtab[sid] is None or sid not in first:
             continue
         st = segtab[sid]
         a, b = int(ed.get("start", st["start"])), int(ed.get("end", st["end"]))
@@ -1556,7 +1561,7 @@ def apply_edits(ells, segtab, edits, n):
                 kb, kf, op = look_at(ed, m)
                 out[m].append((c, A, w * op / 100.0, sid, kb, kf, ed.get("shape") or "e"))
     for k, ad in enumerate((edits or {}).get("added", [])):
-        if ad.get("del"):
+        if ad.get("del") or ad.get("off"):
             continue
         a, b = int(ad["start"]), int(ad["end"])
         def el_at(f):
@@ -1575,4 +1580,28 @@ def apply_edits(ells, segtab, edits, n):
                 c, A = el_at(m)
                 kb, kf, op = look_at(ad, m)
                 out[m].append((c, A, w * op / 100.0, f"a{k}", kb, kf, ad.get("shape") or "e"))
+    # 앞뒤 서서히 (블러 처음 모양·농도 그대로, 보이는 정도만 0→100 / 100→0)
+    fl = []
+    for sid, st in segtab.items():
+        if st is None:
+            continue
+        ed = se.get(sid) or {}
+        if ed.get("del") or ed.get("off"):
+            continue
+        fl.append((sid, int(ed.get("start", st["start"])), int(ed.get("end", st["end"])),
+                   int(ed.get("fin", st.get("cin", FADE_N))), int(ed.get("fout", st.get("cout", FADE_N)))))
+    for k, ad in enumerate((edits or {}).get("added", [])):
+        if not ad.get("del") and not ad.get("off"):
+            fl.append((f"a{k}", int(ad["start"]), int(ad["end"]), int(ad.get("fin", 0)), int(ad.get("fout", 0))))
+    for sid, a, b, fi, fo in fl:
+        for edge, cnt, sgn in ((a, fi, -1), (b, fo, 1)):
+            if cnt <= 0 or not (0 <= edge < n):
+                continue
+            e0 = next((e for e in out[edge] if len(e) > 3 and e[3] == sid), None)
+            if e0 is None:
+                continue
+            for m in range(1, cnt + 1):
+                g = edge + sgn * m
+                if 0 <= g < n:
+                    out[g].append((e0[0], e0[1], e0[2] * (cnt + 1 - m) / (cnt + 1), *e0[3:]))
     return [[e for e in fr if e[2] > 0.002] for fr in out]      # 투명도 0 = 그 프레임엔 안 그림
