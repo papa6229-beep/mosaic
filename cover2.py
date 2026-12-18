@@ -1063,6 +1063,9 @@ def plan(per, info, n, fw=1920, fh=1080):
             f0_, f1_ = frames[a], frames[b - 1]            # 앞뒤 서서히(FADE_N장)를 화면이 바뀌기 전까지만 — 같은 장면 안에서 쓸 수 있는 장 수
             segtab[sid]["cin"] = next((k for k in range(FADE_N, 0, -1) if f0_ - k >= 0 and not any(cutf[f0_ - k + 1:f0_ + 1])), 0)
             segtab[sid]["cout"] = next((k for k in range(FADE_N, 0, -1) if f1_ + k < n and not any(cutf[f1_ + 1:f1_ + k + 1])), 0)
+            if done_segs[:-1] and done_segs[-2][1] == f0_ - 1:   # 같은 대상이 바로 앞 블러에서 이어짐 → 경계엔 서서히 없음
+                segtab[sid]["cin"] = 0
+                segtab[sid - 1]["cout"] = 0
         # 나타날 때·사라질 때·크기가 바뀔 때 부드럽게 (방송본부 방식: 0→20→50→80→100%, 1프레임씩)
         for j, (f0, f1, e0, e1, cut0) in enumerate(done_segs):
             joined = j > 0 and done_segs[j - 1][1] == f0 - 1 and not cut0
@@ -1614,14 +1617,21 @@ def apply_edits(ells, segtab, edits, n):
                 out[m].append((c, A, w * op / 100.0, f"a{k}", kb, kf, ad.get("shape") or "e"))
     # 앞뒤 서서히 (블러 처음 모양·농도 그대로, 보이는 정도만 0→100 / 100→0)
     fl = []
+    live = {}                                                # 살아 있는 AI 블러의 (추적 대상, 실제 시작, 실제 끝)
     for sid, st in segtab.items():
         if st is None:
             continue
         ed = se.get(sid) or {}
         if ed.get("del") or ed.get("off"):
             continue
-        fl.append((sid, int(ed.get("start", st["start"])), int(ed.get("end", st["end"])),
-                   int(ed.get("fin", st.get("cin", FADE_N))), int(ed.get("fout", st.get("cout", FADE_N)))))
+        live[sid] = (st.get("track"), int(ed.get("start", st["start"])), int(ed.get("end", st["end"])))
+    for sid, (tr, a, b) in live.items():
+        st, ed = segtab[sid], se.get(sid) or {}
+        # 같은 대상이 바로 앞(뒤) 블러에서 이어지는 자리는 서서히 없이 (방송본부 12/18 — 경계마다 멈춘 블러 2개가 겹쳐 그려지던 것)
+        jin = any(o != sid and t == tr and e == a - 1 for o, (t, s0, e) in live.items())
+        jout = any(o != sid and t == tr and s0 == b + 1 for o, (t, s0, e) in live.items())
+        fl.append((sid, a, b, int(ed.get("fin", 0 if jin else st.get("cin", FADE_N))),
+                   int(ed.get("fout", 0 if jout else st.get("cout", FADE_N)))))
     for k, ad in enumerate((edits or {}).get("added", [])):
         if not ad.get("del") and not ad.get("off"):
             fl.append((f"a{k}", int(ad["start"]), int(ad["end"]), int(ad.get("fin", 0)), int(ad.get("fout", 0))))

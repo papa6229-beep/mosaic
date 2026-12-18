@@ -490,7 +490,11 @@ function fadeOf(id) {                 // 블러의 [앞 서서히, 뒤 서서히
   const s = String(id);
   if (s.startsWith("a")) { const ad = ED.added[+s.slice(1)] || {}; return [ad.fin ?? 0, ad.fout ?? 0]; }
   const ed = segEd(id) || {}, st = SEG[id] || {};
-  return [ed.fin ?? st.cin ?? FADE_N, ed.fout ?? st.cout ?? FADE_N];
+  const span = k => { const e = segEd(k) || {}, t = SEG[k] || {}; return [e.start ?? t.start, e.end ?? t.end]; };
+  const live = k => { const e = segEd(k) || {}; return SEG[k] && !e.del && !e.off && SEG[k].track === st.track && String(k) !== s; };
+  const [a, b] = span(id), ks = Object.keys(SEG).filter(live);
+  const jin = ks.some(k => span(k)[1] === a - 1), jout = ks.some(k => span(k)[0] === b + 1);   // 같은 대상이 바로 이어지는 경계는 서서히 없음 (서버 apply_edits와 같게)
+  return [ed.fin ?? (jin ? 0 : st.cin ?? FADE_N), ed.fout ?? (jout ? 0 : st.cout ?? FADE_N)];
 }
 function ellsAt(f) {                  // 그 프레임의 블러들 + 앞뒤 서서히(처음·끝 모양 그대로, 보이는 정도만 0→100→0)
   const out = ellsAt0(f), has = new Set(out.map(e => String(e.sid)));
