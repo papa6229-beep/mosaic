@@ -894,6 +894,37 @@ def _ell(c, r1, r2, th):
     return np.asarray(c, float), v @ np.diag([1 / r1 ** 2, 1 / r2 ** 2]) @ v.T
 
 
+FINAL_SMOOTH = 2.5  # 마지막 위치 다듬기 (프레임) — 방송본부 12/18 '부르르 떨림': 원본 모자이크를 덮느라 한 프레임씩 튀던 중심을
+                    #  앞뒤 프레임과 부드럽게 이음. 다듬은 자리가 모자이크를 못 덮으면 덮는 데까지만 다듬음 (덮기가 최우선)
+
+
+def _smooth_seg(seg_e, mpks, rounds=3):
+    """구간의 블러 중심을 앞뒤로 부드럽게 (모자이크는 계속 덮게)"""
+    if len(seg_e) < 5 or FINAL_SMOOTH <= 0:
+        return
+    from scipy.ndimage import gaussian_filter1d
+    P = np.array([e[0] for e in seg_e], float)
+    As = [np.asarray(e[1], float) for e in seg_e]
+    for _ in range(rounds):
+        S = gaussian_filter1d(P, FINAL_SMOOTH, axis=0, mode="nearest")
+        for k in range(len(seg_e)):
+            if contains((S[k], As[k]), mpks[k]):
+                P[k] = S[k]                            # 다듬은 자리도 덮음
+                continue
+            if not contains((P[k], As[k]), mpks[k]):
+                continue                               # 원래도 다 못 덮던 프레임은 그대로
+            lo, hi = 0.0, 1.0                          # 지금 자리(덮음) → 다듬은 자리 사이에서 덮는 데까지
+            for _ in range(10):
+                mid = (lo + hi) / 2
+                if contains((P[k] + (S[k] - P[k]) * mid, As[k]), mpks[k]):
+                    lo = mid
+                else:
+                    hi = mid
+            P[k] = P[k] + (S[k] - P[k]) * lo
+    for k, e in enumerate(seg_e):
+        e[0][:] = P[k].tolist()
+
+
 def plan(per, info, n, fw=1920, fh=1080):
     """2단계(계획): 포그팀 방식
     - 장면(화면 전환 사이, 크게 줌이 바뀌면 그 안에서도 나눔)마다 블러 크기·모양을 '한 번' 정해 고정
@@ -1026,6 +1057,7 @@ def plan(per, info, n, fw=1920, fh=1080):
                 el = (E[0].tolist(), E[1].tolist(), 1.0, sid)
                 out[frames[k]].append(el)
                 seg_e.append(el)
+            _smooth_seg(seg_e, [items[k][3] for k in range(a, b)])
             done_segs.append((frames[a], frames[b - 1], seg_e[0], seg_e[-1], bool(items[a][2])))
             segtab[sid] = {"start": frames[a], "end": frames[b - 1], "track": f"{key[0]}{key[1]}"}
             f0_, f1_ = frames[a], frames[b - 1]            # 앞뒤 서서히(FADE_N장)를 화면이 바뀌기 전까지만 — 같은 장면 안에서 쓸 수 있는 장 수
