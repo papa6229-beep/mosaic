@@ -1109,7 +1109,10 @@ window.addEventListener("mouseup", () => {
   if (d.kind === "sub") {
     if (d.moved) { render(); setSel(d.i, false); save(); }
     // 끌지 않고 누르기만 하면 고르기만 (영상 위치는 그대로)
-  } else if (d.moved && VIEWA == null) VIEWA = d.a;      // 끌어서 옮긴 뒤에도 보던 범위는 그대로 (갑자기 화면이 튀지 않게)
+  } else if (d.moved) {                                  // 진행바를 끌어 놓으면 소리·자막 막대도 그 자리로 (진행바가 왼쪽 끝 — 재생하며 넘어갈 때와 같은 자리) — 방송본부 12/21
+    const D = V.duration || 0, sp = Math.min(SPAN, D), t = seekTo != null ? seekTo : V.currentTime;
+    VIEWA = null; viewIn = false; PAGEA = Math.max(0, Math.min(t - sp * 0.02, Math.max(0, D - sp)));
+  }
   drawTL();
 });
 

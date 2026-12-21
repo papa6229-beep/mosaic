@@ -1305,8 +1305,15 @@ def render(src, boxes_json, dst, job, n, times=None, save=True):
     # 2단계: 계획 (키프레임)
     job["msg"] = "2/3 장면별 블러 크기·위치 정하는 중"
     t0 = time.time()
-    ells, leak, segtab = cover2.plan(per, info, n, W, H)
+    engine = "v1"
+    try:                                               # 새 포그 계획(1221): 위치·크기를 포그 하나 통째로 보고 한 번에. 안 되면 예전 방식
+        ells, leak, segtab = cover2.plan_v2(per, info, n, W, H)
+        engine = cover2.PLAN_ENGINE
+    except Exception:
+        traceback.print_exc()
+        ells, leak, segtab = cover2.plan(per, info, n, W, H)
     times["plan"] = round(time.time() - t0, 1)
+    times["engine"] = engine
     polys = [[e[2] for e in per[i]] for i in range(n)]
     try:                                               # 블러 계획 기록 (구간·위치 확인용, 나중에 편집 프로그램으로 넘길 때도 씀)
         json.dump(ells, open(os.path.join(d, "blur_plan.json"), "w"))
@@ -1318,7 +1325,7 @@ def render(src, boxes_json, dst, job, n, times=None, save=True):
     try:
         json.dump(segtab, open(os.path.join(d, "segments.json"), "w"))
         json.dump(polys, open(os.path.join(d, "polys.json"), "w"), separators=(",", ":"))
-        json.dump({"src": src, "W": W, "H": H, "fps": fps, "n": n, "out": os.path.basename(dst), "params": params_save},
+        json.dump({"src": src, "W": W, "H": H, "fps": fps, "n": n, "out": os.path.basename(dst), "params": params_save, "engine": engine},
                   open(os.path.join(d, "review.json"), "w"), ensure_ascii=False)
     except Exception:
         traceback.print_exc()

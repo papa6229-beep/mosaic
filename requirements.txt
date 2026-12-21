@@ -12,3 +12,4 @@ pillow
 pystray
 truststore
 pykakasi
+cvxpy

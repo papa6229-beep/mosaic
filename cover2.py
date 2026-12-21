@@ -1647,3 +1647,129 @@ def apply_edits(ells, segtab, edits, n):
                 if 0 <= g < n:
                     out[g].append((e0[0], e0[1], e0[2] * (cnt + 1 - m) / (cnt + 1), *e0[3:]))
     return [[e for e in fr if e[2] > 0.002] for fr in out]      # 투명도 0 = 그 프레임엔 안 그림
+
+
+# ---------- 새 포그 계획 (1221): 포그 하나를 통째로 보고 위치·크기를 한 번에 정함 ----------
+# 포그 하나 = 같은 부위가 장면 전환·긴 끊김 없이 이어지는 동안 (위치가 크게 튀어도 끊지 않음 — 카메라 이동이면 블러 하나로 따라감)
+# 반드시: 프레임마다 원본 모자이크 윤곽 + 옆 털·노출(덮을 곳)이 블러 안쪽(불투명 100%)에 들어감 (+여유)
+# 비용:   가린 넓이 + 위치 꺾임 + 위치 이동 + 크기 변화(합 → 한동안 그대로·필요할 때만 바뀜) + 크기 꺾임
+# 모양(길쭉함·기울기)은 10초(300장)마다 정하고 겹친 60장 동안 서서히 바꿈. 숫자는 1080 화면 기준 (다른 해상도는 비례)
+PLAN_ENGINE = "v2"
+V2 = dict(MARGIN=3.0, MIN_R=50.0, W_AREA=1.0, W_ACC=8.0, W_VEL=0.2, W_DR=100.0, W_DDR=150.0, DR_CAP=1.0, WINDOW=300, OVERLAP=60)
+
+
+def _v2_hull(p):
+    p = np.asarray(p, np.float32)
+    return p.astype(float) if len(p) < 3 else cv2.convexHull(p)[:, 0, :].astype(float)
+
+
+def _v2_shape(H):
+    best = None
+    step = max(1, len(H) // 120)
+    Hs = H[::step]
+    D = np.concatenate([h - (h.min(0) + h.max(0)) / 2 for h in Hs]); idx = np.concatenate([np.full(len(h), i) for i, h in enumerate(Hs)])
+    for ratio in (1.0, 1.2, 1.4, ASPECT_MAX):
+        for ang in np.linspace(0, np.pi, 12, endpoint=False):
+            U = _ell((0, 0), ratio, 1.0, ang)[1]
+            m = np.zeros(len(Hs)); np.maximum.at(m, idx, np.einsum("ij,jk,ik->i", D, U, D))
+            f = np.percentile(np.sqrt(m), 80)
+            if best is None or f * f * ratio < best[0] - 1e-9:
+                best = (f * f * ratio, U)
+    return best[1]
+
+
+def _v2_solve(H, U, p):
+    import cvxpy as cp, scipy.sparse as sps
+    T = len(H)
+    L = np.linalg.cholesky(U).T
+    c = cp.Variable((T, 2)); r = cp.Variable(T)
+    idx = np.concatenate([np.full(len(h), t) for t, h in enumerate(H)])
+    S = sps.csr_matrix((np.ones(len(idx)), (np.arange(len(idx)), idx)), shape=(len(idx), T))
+    cons = [r >= p["MIN_R"], cp.norm(np.concatenate(H) @ L.T - S @ (c @ L.T), 2, axis=1) <= S @ r - p["MARGIN"]]
+    obj = p["W_AREA"] * cp.sum_squares(r / 100.0) * 100
+    if T >= 3:
+        obj += p["W_ACC"] * cp.sum_squares(c[2:] - 2 * c[1:-1] + c[:-2]) + p["W_DDR"] * cp.sum_squares(r[2:] - 2 * r[1:-1] + r[:-2])
+    if T >= 2:
+        obj += p["W_VEL"] * cp.sum_squares(c[1:] - c[:-1]) + p["W_DR"] * cp.norm1(r[1:] - r[:-1])
+    capped = cons + ([cp.abs(r[1:] - r[:-1]) <= p["DR_CAP"]] if T >= 2 else [])
+    for cs in (capped, cons):                      # 크기 변화 한도 때문에 못 풀면 한도 없이
+        try:
+            cp.Problem(cp.Minimize(obj), cs).solve(solver=cp.CLARABEL, tol_gap_abs=1e-3, tol_gap_rel=1e-4, tol_feas=1e-6, max_iter=80)
+        except Exception:
+            continue
+        if c.value is not None and r.value is not None:
+            return np.asarray(c.value), np.asarray(r.value)
+    ctr = np.array([(h.min(0) + h.max(0)) / 2 for h in H])     # 그래도 못 풀면 프레임마다 상자 가운데에서 덮는 크기
+    rr = np.array([np.sqrt(np.einsum("ij,jk,ik->i", h - q, U, h - q).max()) + p["MARGIN"] for h, q in zip(H, ctr)])
+    return ctr, np.maximum(rr, p["MIN_R"])
+
+
+def plan_v2(per, info, n, W=None, H=None):
+    """plan()과 같은 형식 (ells, leak, segtab) — 검수 화면·작업 파일·수정본은 그대로 씀"""
+    s = (H or 1080) / 1080.0                      # 1080 기준 숫자를 이 영상 크기로
+    p = dict(V2)
+    cutf = [bool(info[i]["cut"]) if info[i] else False for i in range(n)]
+    parts = _parts(per, info, n, cutf)
+    d = {}
+    for i, entries in enumerate(per):
+        for tid, b, poly, det in entries:
+            x, y, u, v = b
+            raw = np.array(poly if poly is not None and len(poly) >= 3 else [(x, y), (u, y), (u, v), (x, v)], float)
+            band = min(HAIR_BAND_MAX, max(30., HAIR_BAND * min(u - x, v - y)))
+            rq = info[i]["req"].get(str(tid)) if info[i] else None
+            around = np.clip(np.asarray(rq, float), [x - band, y - band], [u + band, v + band]) if rq is not None and len(rq) else raw
+            d.setdefault(parts[tid], {}).setdefault(i, []).append(np.concatenate([raw, around]))
+    lcs = []
+    for part, frames in d.items():
+        fs = sorted(frames)
+        for i, j in zip(fs, fs[1:]):              # 잠깐(BRIDGE 안) 끊긴 곳은 끊기기 전 자리로 메움 (지금 방식과 같음)
+            if 1 < j - i <= BRIDGE and not any(cutf[i + 1:j + 1]):
+                for m in range(i + 1, j):
+                    frames[m] = frames[i]
+        fs = sorted(frames)
+        run = [fs[0]]
+        for f in fs[1:]:
+            if f != run[-1] + 1 or cutf[f]:
+                lcs.append((part, run)); run = [f]
+            else:
+                run.append(f)
+        lcs.append((part, run))
+    out = [[] for _ in range(n)]; segtab = {}; leak = set()
+    win, ov = int(p["WINDOW"]), int(p["OVERLAP"])
+    for sid, (part, frames) in enumerate(sorted(lcs, key=lambda z: z[1][0])):
+        Hl = [_v2_hull(np.concatenate(d[part][f])) / s for f in frames]     # 1080 기준 좌표로 풀고 되돌림
+        T = len(frames)
+        A = np.zeros((T, 2, 2)); C = np.zeros((T, 2)); Wt = np.zeros(T)
+        a = 0
+        while True:
+            b = min(T, a + win)
+            if T - b < ov and b < T:
+                b = T
+            U = _v2_shape(Hl[a:b])
+            c_, r_ = _v2_solve(Hl[a:b], U, p)
+            w = np.ones(b - a)
+            if a > 0:
+                w[:ov] = np.linspace(0, 1, ov + 2)[1:-1]
+            if b < T:
+                w[-ov:] = np.minimum(w[-ov:], np.linspace(1, 0, ov + 2)[1:-1])
+            A[a:b] += (U[None] / (r_[:, None, None] ** 2)) * w[:, None, None]; C[a:b] += c_ * w[:, None]; Wt[a:b] += w
+            if b == T:
+                break
+            a = b - ov
+        A /= Wt[:, None, None]; C /= Wt[:, None]
+        for t, h in enumerate(Hl):                # 섞은 자리에서도 덮기 보장 (여유 포함)
+            q = h - C[t]
+            need = np.sqrt(np.einsum("ij,jk,ik->i", q, A[t], q).max()) * (1 + p["MARGIN"] * np.sqrt(np.linalg.eigvalsh(A[t]).max()))
+            if need > 1:
+                A[t] = A[t] / need ** 2
+        for t, f in enumerate(frames):            # 원래 화면 좌표로
+            Ae = A[t] / (s * s); ce = C[t] * s
+            out[f].append((ce.tolist(), Ae.tolist(), 1.0, sid))
+            q = np.concatenate(d[part][f]) - ce
+            if np.einsum("ij,jk,ik->i", q, Ae, q).max() > 1.0001:
+                leak.add(f)
+        f0, f1 = frames[0], frames[-1]
+        segtab[sid] = {"start": f0, "end": f1, "track": f"t{part}",
+                       "cin": next((k for k in range(FADE_N, 0, -1) if f0 - k >= 0 and not any(cutf[f0 - k + 1:f0 + 1])), 0),
+                       "cout": next((k for k in range(FADE_N, 0, -1) if f1 + k < n and not any(cutf[f1 + 1:f1 + k + 1])), 0)}
+    return out, sorted(leak), segtab
