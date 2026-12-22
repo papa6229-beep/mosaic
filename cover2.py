@@ -342,6 +342,24 @@ def _small_size(w, h):
     return f, max(8, int(w / f)), max(8, int(h / f))
 
 
+GRAIN_STD = 1.5     # 블러 속 입자 세기 (8비트 밝기 단위 표준편차). 블러가 너무 매끈하면 8비트·MPEG-2로 저장할 때 밝기가 계단처럼 끊겨
+                    # 나이테(동심원 줄무늬)가 생김 — 원본 피부의 고운 입자만큼 깔아 주면 사라짐 (방송본부 12/22). 0 = 끔
+_GRAIN = None
+
+
+def grain_of(h, w):
+    """고운 입자 (평균 0, 표준편차 1) — 미리 만든 무늬에서 매번 다른 자리를 잘라 씀 (프레임마다 달라져 필름 입자처럼 보임)"""
+    global _GRAIN
+    if _GRAIN is None:
+        g = cv2.GaussianBlur(np.random.default_rng(20261222).standard_normal((1024, 1024)).astype(np.float32), (0, 0), 0.7, borderType=cv2.BORDER_REFLECT)
+        _GRAIN = (g / g.std()).astype(np.float32)   # 한 픽셀짜리 잡티는 MPEG-2가 지워 버려서, 살짝 뭉친 입자로 (시험: 50Mbps MPEG-2에서 나이테 사라짐)
+    G = _GRAIN
+    if h > G.shape[0] - 64 or w > G.shape[1] - 64:
+        G = np.tile(G, (h // G.shape[0] + 2, w // G.shape[1] + 2))
+    y0 = np.random.randint(0, G.shape[0] - h + 1); x0 = np.random.randint(0, G.shape[1] - w + 1)
+    return G[y0:y0 + h, x0:x0 + w]
+
+
 def natural_fill(sub, need, sigma, cov):
     h, w = need.shape
     f, sw, sh = _small_size(w, h)
@@ -1205,7 +1223,9 @@ class Painter:
         X0, Y0, X1, Y1, sub, soft, alpha = r
         out = frame.copy()
         sf = sub.astype(np.float32)
-        out[Y0:Y1, X0:X1] = np.clip(cv2.add(sf, cv2.multiply(cv2.subtract(soft, sf), self.a3)), 0, 255).astype(np.uint8)
+        if GRAIN_STD > 0:                              # 나이테 막기 (위 YUV 쪽과 같게)
+            soft = soft + (grain_of(*soft.shape[:2]) * np.float32(GRAIN_STD))[..., None]
+        out[Y0:Y1, X0:X1] = np.clip(cv2.add(sf, cv2.multiply(cv2.subtract(soft, sf), self.a3)) + 0.5, 0, 255).astype(np.uint8)
         return out, (X0, Y0, alpha)
 
     def paint_yuv_old(self, yf, ells, polys):
@@ -1355,6 +1375,8 @@ class Painter:
             r_ += 0.5
             P[...] = r_.astype(P.dtype)
         Yr = cv2.resize(ys_, (w, h), interpolation=cv2.INTER_CUBIC)
+        if GRAIN_STD > 0:                              # 나이테(동심원 줄무늬) 막기: 블러 속에 원본 정도의 아주 고운 입자를 깔아 줌
+            Yr += grain_of(h, w) * np.float32(GRAIN_STD * yf.maxv / 255.0)
         Ur = cv2.resize(us_, (wc, hc), interpolation=cv2.INTER_CUBIC)
         Vr = cv2.resize(vs_, (wc, hc), interpolation=cv2.INTER_CUBIC)
         ov = getattr(yf, "ovl", None)

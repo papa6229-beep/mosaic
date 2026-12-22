@@ -332,6 +332,9 @@
       <div class="kg"><div class="kt">편집</div>
         <div class="kr"><span class="kk"><kbd>Del</kbd></span><span>삭제</span></div>
         <div class="kr"><span class="kk"><kbd>Shift</kbd> <i>+</i> <kbd>G</kbd></span><span>고른 블러 합치기</span></div>
+        <div class="kr"><span class="kk"><kbd>Ctrl</kbd> <i>+</i> <kbd>D</kbd></span><span>블러 복제 (2중 블러)</span></div>
+        <div class="kr"><span class="kk"><kbd>Ctrl</kbd> <i>+</i> <kbd>Shift</kbd> <i>+</i> <kbd>D</kbd></span><span>블러 나누기 (재생선에서 둘로)</span></div>
+        <div class="kr"><span class="kk"><kbd>Shift</kbd> <i>+</i> <kbd>H</kbd></span><span>고른 블러 끄기 / 켜기</span></div>
         <div class="kr"><span class="kk"><kbd>V</kbd></span><span>선택 도구 (그리기 끄기)</span></div>
         <div class="kr"><span class="kk"><kbd>N</kbd></span><span>새 블러 그리기</span></div>
         <div class="kr"><span class="kk"><kbd>K</kbd></span><span>지금 프레임 키프레임 지우기</span></div>
@@ -1304,7 +1307,7 @@ function togglePin() {              // 고른 블러들의 위치를 구간 끝�
 }
 function toggleMark() {
   snapshot(); ED.marks = ED.marks || [];
-  const near = ED.marks.findIndex(m => Math.abs(m - cur) <= Math.round(M.fps / 2));
+  const near = ED.marks.findIndex(m => Math.abs(m - cur) <= 1);   // 바로 그 자리(±1프레임)에서만 지움 — 예전엔 0.5초 안이면 지워서 가까이 찍은 표시가 사라졌음 (방송본부 12/22)
   if (near >= 0) { ED.marks.splice(near, 1); msg("표시를 지웠어요", "ok"); }
   else { ED.marks.push(cur); ED.marks.sort((a, b) => a - b); msg(`표시했어요 (${ED.marks.length}곳) — 다 본 뒤 J로 하나씩 돌아가요`, "ok"); }
   changed();
@@ -1969,8 +1972,8 @@ OV.addEventListener("pointermove", ev => {
     } else {                                             // 그냥 = 잡은 쪽만 늘고 줄어듦, 반대쪽 끝은 그 자리 (방송본부 12/16)
       const R0 = drag.rr || drag.d0;                      // 지금 반지름 (그 방향)
       const p = ((x - drag.e.cx) * Math.cos(drag.dir) + (y - drag.e.cy) * Math.sin(drag.dir)) * drag.sg;   // 잡은 쪽 방향으로 마우스 위치
-      const pr = p * R0 / drag.d0;                        // 테두리 안쪽을 잡았으면 그 비율만큼
-      const r = Math.max(3, (pr + R0) / 2), sNew = Math.min(6, Math.max(0.1, drag.s0 * r / R0)), rEff = R0 * sNew / drag.s0, sh = (rEff - R0) * drag.sg;
+      // 마우스가 움직인 만큼만 (예전: 테두리를 비스듬한 곳에서 잡으면 움직임이 몇 배로 커져 블러가 확 줄었음 — 방송본부 12/22)
+      const r = Math.max(3, R0 + (p - drag.d0) / 2), sNew = Math.min(6, Math.max(0.1, drag.s0 * r / R0)), rEff = R0 * sNew / drag.s0, sh = (rEff - R0) * drag.sg;
       setKey(sel, cur, { [drag.kind]: sNew, scale: drag.sc0, dx: drag.dx0 + sh * Math.cos(drag.dir), dy: drag.dy0 + sh * Math.sin(drag.dir) });
     }
   } else if (drag.type === "rot") {
@@ -2732,6 +2735,8 @@ function onKey(ev) {
   else if ((ev.ctrlKey || ev.metaKey) && K === "x" && !ev.shiftKey) { ev.preventDefault(); cutKeys(); }
   else if ((ev.ctrlKey || ev.metaKey) && K === "c" && !ev.shiftKey) { ev.preventDefault(); copyKeys(); }
   else if ((ev.ctrlKey || ev.metaKey) && K === "v" && !ev.shiftKey) { ev.preventDefault(); pasteKeys(); }
+  else if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && K === "d" && ev.shiftKey) { ev.preventDefault(); splitBlur(); }   // 예전엔 아래 'Ctrl이면 끝' 줄 뒤에 있어서 안 먹었음
+  else if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && K === "d") { ev.preventDefault(); dupBlur(); }
   else if (ev.altKey && !ev.ctrlKey && !ev.metaKey && K === "q") { ev.preventDefault(); editAdd(); }
   else if (ev.altKey && !ev.ctrlKey && !ev.metaKey && K === "w") { ev.preventDefault(); editJoin(); }
   else if (ev.altKey && !ev.ctrlKey && !ev.metaKey && K === "e") { ev.preventDefault(); speedDialog(); }
@@ -2752,8 +2757,6 @@ function onKey(ev) {
   else if (k === "]" || k === "}") setEdge("end");
   else if (K === "a") trackSel(ev.shiftKey ? -1 : 1);
   else if (K === "h" && ev.shiftKey && !ev.ctrlKey && !ev.metaKey) toggleOff();
-  else if ((ev.ctrlKey || ev.metaKey) && K === "d" && ev.shiftKey) { ev.preventDefault(); splitBlur(); }
-  else if ((ev.ctrlKey || ev.metaKey) && K === "d") { ev.preventDefault(); dupBlur(); }
   else if (K === "d") { const es = ellsAt(cur); selectOnly(null); es.forEach(e => addSel(e.sid)); if (es.length) sel = idOf(es[es.length - 1].sid);
     msg(es.length ? `지금 화면의 블러 ${selSet.size}개를 골랐어요` : "지금 화면에 블러가 없어요", es.length ? "ok" : "bad"); drawTL(); draw(); updSide(); }
   else if (K === "g" && ev.shiftKey) mergeSel();
@@ -2964,6 +2967,7 @@ KEYMAP.init("review", [
   ["setstart", "시작을 재생선으로", "["], ["setend", "끝을 재생선으로", "]"],
   ["trackfwd", "트랙 선택: 재생선부터 뒤쪽 블러 모두", "A"], ["trackbwd", "트랙 선택: 재생선까지 앞쪽 블러 모두", "Shift+A"], ["selscreen", "지금 화면의 블러 모두 선택", "D"], ["selall", "영상 전체 블러 고르기", "Ctrl+A"], ["esc", "선택 풀기", "Escape"],
   ["del", "삭제", "Delete"], ["merge", "고른 블러 합치기", "Shift+G"], ["draw", "새 블러 그리기", "N"], ["rect", "새 네모 블러 그리기", "R"], ["gototc", "타임코드로 찾아가기", "T"],
+  ["dup", "블러 복제 (2중 블러)", "Ctrl+D"], ["split", "블러 나누기 (재생선에서 둘로)", "Ctrl+Shift+D"], ["off", "고른 블러 끄기 / 켜기", "Shift+H"],
   ["pin", "위치 고정 / 풀기", "Shift+L"], ["bigger", "5% 크게", "="], ["smaller", "5% 작게", "-"],
   ["rotl", "5도 회전 (왼쪽)", "Q"], ["rotr", "5도 회전 (오른쪽)", "E"], ["keydel", "지금 프레임 키 지우기 (◆◇ 모두)", "K"], ["lkey", "농도 키 ◇ 찍기", "I"],
   ["mark", "지금 위치 표시 / 지우기", "M"], ["nextmark", "다음 표시로", "Shift+M"], ["prevmark", "이전 표시로", "Ctrl+Shift+M"], ["note", "지금 위치에 의견", "3"],
