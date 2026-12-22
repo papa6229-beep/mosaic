@@ -173,7 +173,7 @@
       <button id="bSnap" class="on" title="끌 때 재생선·편집점·표시(M)·블러 시작/끝에 착 붙어요 (Shift+S로 켜고 끄기)">🧲 스냅 켜짐</button>
       <button id="bZin" title="타임라인 크게 (자세히)">＋</button><button id="bZout" title="타임라인 작게 (넓게)">－</button>
       <span class="muted" id="zlab" style="min-width:42px"></span>
-      <select id="tzSel" title="아래 작업바(타임라인) 크기 — 이 컴퓨터에 기억돼요"><option value="1">작업바 100%</option><option value="1.25">작업바 125%</option><option value="1.5">작업바 150%</option><option value="1.75">작업바 175%</option><option value="2">작업바 200%</option></select>
+      <select id="tzSel" title="아래 작업바(타임라인) 크기 — 이 컴퓨터에 기억돼요"><option value="1">작업바 100%</option><option value="1.25">작업바 125%</option><option value="1.5">작업바 150%</option><option value="1.75">작업바 175%</option><option value="2">작업바 200%</option><option value="2.5">작업바 250%</option><option value="3">작업바 300%</option></select>
       <button id="bPrevSeg" title="이전 블러 구간 ( , )">◀ 이전 구간</button><button id="bNextSeg" title="다음 블러 구간 ( . )">다음 구간 ▶</button>
     </div>
     <div id="tlwrap">
@@ -756,7 +756,7 @@ function draw() {
 const OVW = $("ovw"), TL = $("tl"), wctx = OVW.getContext("2d"), tctx = TL.getContext("2d");
 const OVH = 28;
 let TZ = 1;                         // 작업바(아래 타임라인) 크기 배율 — 이 PC에 기억 (필요한 사람만 키움)
-try { TZ = Math.min(2.5, Math.max(1, +localStorage.getItem("mosaicTZ") || 1)); } catch (e) {}
+try { TZ = Math.min(3, Math.max(1, +localStorage.getItem("mosaicTZ") || 1)); } catch (e) {}
 let rows = [], lane = {};
 let REAL = new Set();               // 실제로 화면에 그려지는 구간만 (계획에서 빠진 빈 구간은 타임라인에 안 보임)
 function allBars() {                // 지금 보이는 블러 구간 전부 [id, 시작, 끝]
@@ -2103,7 +2103,7 @@ TL.addEventListener("pointerdown", ev => {
   const ruler = (ev.clientY - r.top) / TZ < 16;        // 맨 위 시간 줄
   if (hit != null && !ruler) { if (!isSel(hit)) selectOnly(hit); else sel = idOf(hit);   // 막대 클릭 = 선택만 (재생선은 그대로 — 편집 프로그램과 같게)
     drawTL(); draw(); updSide(); drag = { type: "tlNone" }; return; }
-  if (!ruler) selectOnly(null);                        // 빈 곳 클릭 = 선택 풀기 + 그 위치로
+  // 빈 곳 클릭 = 그 위치로만 (고른 블러는 그대로 — 키프레임을 보면서 재생선을 옮길 수 있게, 방송본부 12/22). 선택 풀기는 Esc
   V.pause(); setFrame(toLc(snapG(toG(f), tlSpan / r.width, { noHead: true })));
   drag = { type: "tlSeek" };
 });
@@ -2427,13 +2427,29 @@ function delKeysHere() {           // K: 지금 프레임의 움직임 키 ◆ +
   changed(); msg(`지금 프레임 ${a && b ? "◆◇ 키" : a ? "움직임 키 ◆" : "농도 키 ◇"}를 지웠어요`, "ok");
 }
 // ---------- 블러 복제 · 자르기 (방송본부 12/16: 2중 블러를 칠 때 복제, 블러를 둘로 나눠 한쪽만 고치기) ----------
+function sparseKeys(all, R) {          // 매 프레임 모양 → 꼭 필요한 키만 (키 사이 곡선으로 다시 그려도 1.5픽셀 안으로 같음)
+  if (all.length <= 2) return all;        // 예전엔 복제하면 매 프레임에 ◆ 키가 찍혀 원본과 달라 보였음 (방송본부 12/22)
+  const TOL = 1.5, xs = all.map(k => k.f), pick = new Set([0, all.length - 1]);
+  const err = (k, o) => Math.max(Math.abs(k.dx - o.dx), Math.abs(k.dy - o.dy), Math.abs(k.rot - o.rot) * R, Math.abs(k.sx - o.sx) * R, Math.abs(k.sy - o.sy) * R);
+  for (let it = 0; it < 400; it++) {
+    const ids = [...pick].sort((p, q) => p - q), kx = ids.map(i => xs[i]), kv = ids.map(i => all[i]);
+    let worst = -1, we = TOL;
+    const ch = {}; for (const q of ["dx", "dy", "rot", "sx", "sy"]) ch[q] = kv.map(v => v[q]);
+    for (let i = 0; i < all.length; i++) { if (pick.has(i)) continue;
+      const o = {}; for (const q in ch) o[q] = pchip(kx, ch[q], xs[i]);
+      const e = err(all[i], o); if (e > we) { we = e; worst = i; } }
+    if (worst < 0) break;
+    pick.add(worst);
+  }
+  return [...pick].sort((p, q) => p - q).map(i => all[i]);
+}
 function blurAsAdded(id, a, b) {      // 블러 id의 a~b 프레임을 '새로 그린 블러'로 그대로 옮긴 것 (모양은 매 프레임 키, 농도는 그대로)
   const s0 = shapeAt(id, a); if (!s0) return null;
   const ed = String(id).startsWith("a") ? ED.added[+String(id).slice(1)] : (segEd(id) || {});
-  const step = b - a > 3000 ? 2 : 1, keys = [];
+  const step = b - a > 3000 ? 2 : 1, all = [];
   for (let f = a; f <= b; f += step) { const q = shapeAt(id, f); if (!q) continue;
-    keys.push({ f, dx: q.cx - s0.cx, dy: q.cy - s0.cy, scale: 1, rot: q.ang - s0.ang, sx: q.rx / Math.max(1e-6, s0.rx), sy: q.ry / Math.max(1e-6, s0.ry) }); }
-  const ad = { start: a, end: b, cx: s0.cx, cy: s0.cy, rx: s0.rx, ry: s0.ry, ang: s0.ang, keys };
+    all.push({ f, dx: q.cx - s0.cx, dy: q.cy - s0.cy, scale: 1, rot: q.ang - s0.ang, sx: q.rx / Math.max(1e-6, s0.rx), sy: q.ry / Math.max(1e-6, s0.ry) }); }
+  const ad = { start: a, end: b, cx: s0.cx, cy: s0.cy, rx: s0.rx, ry: s0.ry, ang: s0.ang, keys: sparseKeys(all, Math.max(s0.rx, s0.ry)) };
   for (const q of ["blur", "fea", "op", "shape"]) if (ed[q] != null) ad[q] = ed[q];
   if (ed.lkeys && ed.lkeys.length) ad.lkeys = JSON.parse(JSON.stringify(ed.lkeys));
   const [fi, fo] = fadeOf(id); ad.fin = fi; ad.fout = fo;
@@ -2883,7 +2899,7 @@ const HELP = [
     ["줄 잠그기 (트랙 잠금)", "잠근 줄은 잘못 눌러도 안 바뀌어요. 영상 줄 = 자르기·끼워 넣기·옮기기·디졸브·페이드, 소리 줄 = 볼륨 점·오디오 크기. 블러는 잠금과 상관없이 고쳐요. 이 PC에 작업별로 기억돼요.", "재생 줄의 [🔓 영상] [🔓 소리] 누르기 (🔒 = 잠김)"],
     ["스냅", "끌 때 재생선·편집점·표시(M)·블러 시작/끝 가까이 가면 착 붙어요. 기본 켜짐.", "<kbd>Shift</kbd>+<kbd>S</kbd> · [🧲 스냅]"],
     ["넓히기 / 좁히기 · 좌우 이동", "타임라인 보는 범위를 바꿔요.", "<kbd>Ctrl</kbd>+휠 · <kbd>Shift</kbd>+휠 · [＋][－]"],
-    ["작업바 크기", "아래 타임라인 전체 크기 (이 PC에 기억).", "[작업바 100~200%]"],
+    ["작업바 크기", "아래 타임라인 전체 크기 (이 PC에 기억).", "[작업바 100~300%]"],
     ["표시 (마커)", "지금 위치에 빨간 표시. 구간 기능(페이드·소리·블러 안 보이게·구간 내보내기)은 표시 두 곳 사이에 적용돼요.", "<kbd>M</kbd> 표시/지우기 · <kbd>Shift</kbd>+<kbd>M</kbd> 다음 · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> 이전"],
     ["의견", "지금 위치(타임코드)에 의견. 작업 파일로 같이 넘어가요.", "<kbd>3</kbd> · 오른쪽 '의견' 칸"],
   ]],
@@ -3183,7 +3199,7 @@ const ACT = {                       // [이름, 실행, 단축키 id(보여 주�
   keys: ["단축키 설정", () => KEYMAP.open()], cmd: ["기능 찾기", () => openCmd(), "cmd"],
 };
 for (const [v, nm] of LABELS) ACT["lab_" + (v || "def")] = ["레이블: " + nm, () => selIns != null && insLabel(selIns, v), null, () => selIns != null && (CUT().ins[selIns] || {}).label === (v || undefined)];
-for (const z of [1, 1.25, 1.5, 1.75, 2]) ACT["tz" + z] = [`작업바 크기 ${z * 100}%`, () => { $("tzSel").value = String(z); $("tzSel").onchange(); }, null, () => TZ === z];
+for (const z of [1, 1.25, 1.5, 1.75, 2, 2.5, 3]) ACT["tz" + z] = [`작업바 크기 ${z * 100}%`, () => { $("tzSel").value = String(z); $("tzSel").onchange(); }, null, () => TZ === z];
 const MENUS = {
   file: ["save", "-", "render", "rangeOut", "subs", "-", "reset", "-", "help"],
   edit: ["undo", "redo", "-", "selall", "selscreen", "trackFwd", "trackBwd", "esc", "-", "del", "merge", "-", "note", "-", "mark", "nextmark", "prevmark", "-", "cut", "addEdit", "joinEdit", "ripple", "scene", "ins", "insOff", "speedClip", "dissolve", "disDel", "fadeOut", "fadeIn", "volDn", "volUp", "volMute", "gain"],

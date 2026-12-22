@@ -11,6 +11,8 @@ from fractions import Fraction
 import media
 
 
+ACUT_N = 10         # 디졸브 없는 컷 자리에서 소리를 겹쳐 섞는 장 수 (10장 ≈ 0.33초, 앞뒤 반씩)
+
 def _ff():
     return media._ff()
 
@@ -340,7 +342,7 @@ def apply(src_out, cut, n, D, ofr, enc, fmt, W, H, info, job, run_prog, hw=False
         dn = int(round(dv[k - 1] * float(fr)))
         h1 = dn // 2
         vpost[k - 1], vpre[k] = h1, dn - h1
-        an = dn if dn > 0 else 2
+        an = dn if dn > 0 else ACUT_N   # 디졸브 없는 컷도 소리는 짧게 겹침 (예전 2장=0.07초는 소리가 툭 튀었음 — 방송본부 12/22, 프리미어 기본처럼)
         a1 = an // 2
         apost[k - 1], apre[k] = a1, an - a1
         xa.append(an)
@@ -410,12 +412,13 @@ def apply(src_out, cut, n, D, ofr, enc, fmt, W, H, info, job, run_prog, hw=False
                 fc.append(f"{cv}[v{k}]concat=n=2:v=1:a=0{nv}")
             L += lens[k] + float((vpre[k] + vpost[k]) / fr) - d
             cv = nv
-        # 소리: 붙는 자리마다 겹쳐 섞음 (디졸브 자리 = 디졸브 길이, 아니면 2장 — 컷 지점 소리 튐 없애기)
+        # 소리: 붙는 자리마다 겹쳐 섞음 (디졸브 자리 = 디졸브 길이, 아니면 ACUT_N장). 곡선은 프리미어 '일정 전력'과 같은 qsin
+        # (예전 tri=직선은 겹치는 가운데에서 소리가 꺼졌다 커지는 느낌)
         for j in range(len(auds)):
             ca = f"[a0_{j}]"
             for k in range(1, len(seq)):
                 na = f"[{AO}{j}]" if k == len(seq) - 1 else f"[xa{k}_{j}]"
-                fc.append(f"{ca}[a{k}_{j}]acrossfade=d={xa[k - 1] / float(fr):.6f}:c1=tri:c2=tri{na}")
+                fc.append(f"{ca}[a{k}_{j}]acrossfade=d={xa[k - 1] / float(fr):.6f}:c1=qsin:c2=qsin{na}")
                 ca = na
     if vks:                                             # 소리 볼륨 선: 점 사이는 서서히 커지거나 작아짐
         ex = vol_expr(vks)
