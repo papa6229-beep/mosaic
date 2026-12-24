@@ -710,7 +710,7 @@ function draw() {
     let minr = 1e9;
     for (const e of one) { const a = axesOf(e.A); minr = Math.min(minr, a.ry); }
     const kmax = Math.max(...one.map(e => e.k ?? 1));
-    const sigma = Math.max(15, 2 * minr * (M.params.BLUR_FRAC ?? 0.2)) * kmax * k;
+    const sigma = Math.max(15, 2 * minr * (M.params.BLUR_FRAC ?? 0.2), (M.params.BLUR_PX ?? 120) * M.H / 1080) * kmax * k;   // 생성기와 같은 세기 (BLUR_PX: 송출본처럼 고른 세기)
     // 화면 가장자리 바깥을 가장자리 색으로 채운 뒤 흐림 (안 그러면 가장자리가 투명하게 비쳐 보임)
     const pd = Math.ceil(sigma * 3) + 2;
     padC.width = sw + 2 * pd; padC.height = sh + 2 * pd;
@@ -732,12 +732,13 @@ function draw() {
         mctx.fillStyle = `rgba(0,0,0,${(e.w * (e.op ?? 1)).toFixed(3)})`; mctx.fillRect(-(a.rx + F * 0.45) * k, -(a.ry + F * 0.45) * k, 2 * (a.rx + F * 0.45) * k, 2 * (a.ry + F * 0.45) * k);
         mctx.filter = "none"; mctx.restore(); continue;
       }
-      const outer = 1 + F / Math.sqrt(a.rx * a.ry);
+      const rg = Math.sqrt(a.rx * a.ry), Fi = (M.params.FEATHER_IN ?? 100) * M.H / 1080, Ex = Fi > 0 ? (M.params.FEATHER_EXP ?? 100) * M.H / 1080 : 0;
+      const inner = Math.max(0, 1 + (Ex - (Fi > 0 ? Fi : 0)) / rg), outer = 1 + (Ex + F) / rg;   // 생성기와 같게: 페더(안쪽부터 서서히) + 확장
       mctx.save(); mctx.translate(e.cx * k, e.cy * k); mctx.rotate(a.ang); mctx.scale(a.rx * k, a.ry * k);
       const g = mctx.createRadialGradient(0, 0, 0, 0, 0, outer);
       const col = t => `rgba(0,0,0,${(e.w * (e.op ?? 1) * t).toFixed(3)})`;
-      g.addColorStop(0, col(1)); g.addColorStop(1 / outer, col(1));
-      for (const t of [0.25, 0.5, 0.75]) { const sm = 1 - t, v = sm * sm * (3 - 2 * sm); g.addColorStop((1 + (outer - 1) * t) / outer, col(v)); }
+      g.addColorStop(0, col(1)); g.addColorStop(inner / outer, col(1));
+      for (let j = 1; j < 12; j++) { const t = 1 - j / 12, v = Fi > 0 ? t * t * t * (t * (6 * t - 15) + 10) : t * t * (3 - 2 * t); g.addColorStop((inner + (outer - inner) * j / 12) / outer, col(v)); }
       g.addColorStop(1, col(0));
       mctx.fillStyle = g; mctx.beginPath(); mctx.arc(0, 0, outer, 0, Math.PI * 2); mctx.fill(); mctx.restore();
     }

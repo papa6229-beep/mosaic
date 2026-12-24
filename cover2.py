@@ -17,6 +17,10 @@ PAD_PX = 12         # 추가 여유 (픽셀)
 FEATHER_W = 0.70    # 가장자리 번짐 폭 (타원 짧은 반지름 대비). 새 블러는 크기 제한 없음, 예전 블러는 FEATHER_MAX 까지
                     #  (0.45 → 0.70: 방송본부 프리미어 편집본은 번짐 폭이 우리의 약 1.8배 — ABF-244 0~1분 비교)
 FEATHER_MAX = 150   # 번짐 폭 최대 (픽셀)
+BLUR_PX = 120.0     # 흐림 세기 최소 (가우스 σ, 1080 기준 픽셀) — 송출본처럼 블러 크기와 상관없이 고른 세기 (송출본 장면 맞춤 σ130~160, 12/24 비교 C안 120 채택). 0 = 예전(블러 크기 비례만)
+FEATHER_IN = 100.0  # 페더: 타원 안쪽으로 들어오는 번짐 폭 (1080 기준 픽셀). 0 = 예전처럼 타원 안은 꽉 (방송본부 12/24)
+FEATHER_EXP = 100.0 # 확장: 페더를 넣는 만큼 블러를 바깥으로 키움 (1080 기준 픽셀) — 프리미어의 확장값
+POLY_KEEP = 12.0    # 페더를 넣어도 원본 모자이크 자리 + 이만큼(1080 기준 픽셀) 둘레는 100% 덮음. 0 = 안 함
 FEATHER_PX = 200    # 번짐 폭 최소 (1080 영상 기준 픽셀, 영상 크기에 비례) — 방송본부 편집본은 블러 크기와 상관없이
                     #  넓게(작은 블러일수록 오히려 더 넓게) 번짐. 작은 블러가 크기 비례로만 번지면 경계가 또렷하게 보였음
 BLUR_FRAC = 0.20    # 블러 세기 (12/18 송출본 20쌍 비교: 0.3은 송출보다 진하고 0.13은 연함 → 중간 0.2)
@@ -1128,7 +1132,7 @@ def ell_reach(e, px=1.0, H=1080):
     r, _ = _axes(A)
     fe = float(e[5]) if len(e) > 5 and e[5] else 1.0
     F = feather_of(r, fe, px, H)
-    R = (float(np.hypot(r[0], r[1])) if len(e) > 6 and e[6] == "r" else max(r)) + F   # 네모는 모서리까지
+    R = (float(np.hypot(r[0], r[1])) if len(e) > 6 and e[6] == "r" else max(r) + (FEATHER_EXP * H / 1080.0 if FEATHER_IN > 0 else 0)) + F   # 네모는 모서리까지 · 타원은 확장만큼 더
     return c[0] - R, c[1] - R, c[0] + R, c[1] + R
 
 
@@ -1275,7 +1279,7 @@ class Painter:
             fe = float(e[5]) if len(e) > 5 and e[5] else 1.0
             px = self.px
             F = feather_of(r, fe, px, H)
-            boxes.append((c, A, r, F, (float(np.hypot(r[0], r[1])) if shp[-1] == "r" else max(r)) + F))
+            boxes.append((c, A, r, F, (float(np.hypot(r[0], r[1])) if shp[-1] == "r" else max(r) + (FEATHER_EXP * H / 1080.0 if FEATHER_IN > 0 else 0)) + F))
         X0 = int(max(0, min(c[0] - R for c, _, _, _, R in boxes)))
         Y0 = int(max(0, min(c[1] - R for c, _, _, _, R in boxes)))
         X1 = int(min(W, max(c[0] + R for c, _, _, _, R in boxes) + 1))
@@ -1311,6 +1315,12 @@ class Painter:
                     continue
                 qq = A[0, 0] * dx * dx + 2 * A[0, 1] * dx * dy + A[1, 1] * dy * dy
                 rr = np.sqrt(np.maximum(qq, 0))
+                Fi = FEATHER_IN * H / 1080.0
+                if Fi > 0:                             # 페더 (방송본부 12/24 나이테·테두리): 프리미어 마스크처럼 경계 안쪽부터 서서히 → 바깥까지.
+                    # 예전엔 타원 안이 꽉 찬 '판'이라 블러가 따로 떠 보이고 안에 동그란 줄이 보였음. 곡선도 양 끝이 꺾여 보이지 않게 5차(smootherstep)
+                    t = np.clip(1 - ((rr - 1) * np.sqrt(r[0] * r[1]) - FEATHER_EXP * H / 1080.0 + Fi) / (F + Fi), 0, 1)
+                    a_ = np.maximum(a_, wt * t * t * t * (t * (6 * t - 15) + 10))
+                    continue
                 t = np.clip(1 - (rr - 1) * np.sqrt(r[0] * r[1]) / F, 0, 1)
                 a_ = np.maximum(a_, wt * np.where(rr <= 1, 1.0, t * t * (3 - 2 * t)))
             a_ = a_.astype(np.float32)
@@ -1319,6 +1329,22 @@ class Painter:
             self.alpha_c = self.alpha if (sx, sy) == (1, 1) else cv2.resize(a_, (wc, hc), interpolation=cv2.INTER_LINEAR)
             self.alpha_s = cv2.resize(a_, (sw, sh), interpolation=cv2.INTER_AREA)
         alpha, alpha_c = self.alpha, self.alpha_c
+        if FEATHER_IN > 0 and POLY_KEEP and polys:     # 페더로 안쪽이 옅어져도 원본 모자이크 자리는 늘 100% 덮음 (심의 안전)
+            gm = POLY_KEEP * H / 1080.0
+            q2 = 2.0
+            pw_, ph_ = max(2, int(np.ceil(w / q2))), max(2, int(np.ceil(h / q2)))
+            pm = np.zeros((ph_, pw_), np.uint8)
+            for pl in polys:
+                if pl is not None and len(pl) >= 3:
+                    pp = (np.asarray(pl, np.float32) - (X0, Y0)) / q2
+                    cv2.fillPoly(pm, [np.round(pp).astype(np.int32)], 255)
+            if pm.any():
+                k = max(1, int(round(gm / q2)))
+                pm = cv2.dilate(pm, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (4 * k + 1, 4 * k + 1)))
+                pa = np.clip(cv2.GaussianBlur(pm.astype(np.float32) / 255.0, (0, 0), k) * 2.0, 0, 1)   # 모자이크 + 여유 2k까지 1, 그 바깥 k만큼 서서히
+                pa = pa * float(max(ws))
+                alpha = np.maximum(alpha, cv2.resize(pa, (w, h), interpolation=cv2.INTER_LINEAR))
+                alpha_c = alpha if (sx, sy) == (1, 1) else np.maximum(alpha_c, cv2.resize(pa, (wc, hc), interpolation=cv2.INTER_LINEAR))
         fwd, back = yf._mats()
 
         def small_bgr(A0, B0, A1, B1, ow, oh):        # 원본 영역을 바로 작은 크기로 (Y·U·V 각각 줄인 뒤 BGR로)
@@ -1336,7 +1362,7 @@ class Painter:
             return m_
         minr = min(min(r) for _, _, r, _, _ in boxes)
         kmax = max([float(e[4]) if len(e) > 4 and e[4] else 1.0 for e in ells] or [1.0])
-        sig = max(15.0 * self.px, 2 * minr * BLUR_FRAC) * kmax
+        sig = max(15.0 * self.px, 2 * minr * BLUR_FRAC, BLUR_PX * H / 1080.0) * kmax   # BLUR_PX: 송출본(프리미어)처럼 블러 크기와 상관없이 고른 세기
         if BLUR_V3:
             # 블러 영역 바깥까지 넉넉히 가져와서 흐림 (영역 끝에서 바깥 색이 끊겨 반복되지 않게) → 블러 영역만 잘라 씀
             pad = int(min(2.5 * sig, 2 * max(w, h)))

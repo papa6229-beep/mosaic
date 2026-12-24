@@ -1321,7 +1321,7 @@ def render(src, boxes_json, dst, job, n, times=None, save=True):
         pass
 
     # 검수 화면에서 다시 쓸 수 있게 저장
-    params_save = {k: getattr(cover2, k) for k in ("SCALE", "BLUR_FRAC", "FEATHER_W", "FEATHER_PX", "HAIR", "HAIR_REACH", "FEATHER_MAX", "FILL_KEEP", "FAST_SAVE")}
+    params_save = {k: getattr(cover2, k) for k in ("SCALE", "BLUR_FRAC", "FEATHER_W", "FEATHER_PX", "HAIR", "HAIR_REACH", "FEATHER_MAX", "FILL_KEEP", "FAST_SAVE", "BLUR_PX", "FEATHER_IN", "FEATHER_EXP", "POLY_KEEP")}
     try:
         json.dump(segtab, open(os.path.join(d, "segments.json"), "w"))
         json.dump(polys, open(os.path.join(d, "polys.json"), "w"), separators=(",", ":"))
