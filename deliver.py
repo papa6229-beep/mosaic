@@ -1,22 +1,28 @@
-"""납품 형식으로 마지막 저장 — 작업 영상이 mp4·mov·mxf 무엇이든 수정본은 무조건 방송본부 납품 MXF와 같은 형식으로.
-기준: 방송본부가 준 납품 파일(ABF-131 ... .MXF) 그대로
-  영상: MPEG-2 Main@High, 1920x1080 한 장씩(프로그레시브), 29.97장, 4:2:0, 최대 35Mbps(오르내림), 15장 묶음(닫힌 묶음, IBBP)
-  소리: 한 채널짜리 PCM 16bit 48kHz 트랙 2개
-  시간 표시: 00:00:00:00 (논드롭)
-  포장: MXF OP1a"""
+"""납품 형식으로 마지막 저장 — 작업 영상이 mp4·mov·mxf 무엇이든 수정본은 무조건 방송본부 송출 파일과 같은 형식으로.
+기준: 방송본부 프리미어 송출 프리셋 'XDCAM HD 50 NTSC (4:2:2)' (12/24 확인 · 송출본 조정 영상_2 실제 파일과 대조)
+  영상: MPEG-2 4:2:2 프로필 High 레벨, 1920x1080, 29.97, 인터레이스(위 필드 먼저), 50Mbps 고정, 15장 묶음(IBBP)
+        블록 밝기 정밀도 10비트(송출본 9비트) · 비선형 양자화 · 지그재그 대신 교대 스캔 · intra VLC (송출본과 같게)
+  소리: 한 채널짜리 PCM 24bit 48kHz 트랙 2개 (송출본과 같게)
+  시간 표시: 00:00:00;00 (드롭프레임)
+  포장: MXF OP1a
+  (12/24 전까지는 예전 납품 파일 ABF-131 기준 MPEG-2 Main 4:2:0 35Mbps 프로그레시브였음)"""
 import os, re, subprocess
 from fractions import Fraction
 
 W, H = 1920, 1080
 FPS = "30000/1001"
 TIMECODE = "00:00:00;00"   # 29.97 드롭프레임 (방송국 납품 형식, 방송본부 2026-12-16 확인)
-VBV = 597 * 16384                       # 납품 파일의 영상 버퍼 크기 그대로
+VBV = 17825792                          # XDCAM HD422 50Mbps 영상 버퍼 (4:2:2@High 허용 범위 안)
 DC = "10"                               # 블록 평균 밝기를 10비트로 (기본 8비트는 8x8 칸마다 밝기가 한 단계씩 뚝뚝 끊겨,
                                         #  매끈한 블러 속이 계단·동심원(나이테)으로 보였음 — 방송본부 12/22·12/23. MPEG-2 Main 프로필 허용 범위)
+VIDEO_ARGS = ["-c:v", "mpeg2video", "-pix_fmt", "yuv422p", "-profile:v", "0", "-level:v", "2",
+              "-b:v", "50M", "-minrate", "50M", "-maxrate", "50M", "-bufsize", str(VBV), "-rc_init_occupancy", str(VBV),
+              "-flags", "+ildct+ilme+cgop", "-top", "1", "-alternate_scan", "1", "-intra_vlc", "1", "-non_linear_quant", "1", "-qmin", "1", "-qmax", "28",
+              "-g", "15", "-bf", "2", "-sc_threshold", "1000000000", "-dc", DC]
 LOUD = -24.0                            # 방송 음량 기준 (방송법 제70조의2 · 고시): 평균 -24 LKFS, 허용 ±2dB
 LOUD_TOL = 2.0
 PEAK_MAX = -1.0                         # 소리를 키울 때 최고점이 이 값(dBTP)을 넘으면 그 부분만 눌러서 깨지지 않게
-VER = "loud1-dc10"                           # 납품 저장 방식이 바뀌면 올림 → 예전에 만든 수정본을 다시 쓰지 않게
+VER = "xdcam422-50"                           # 납품 저장 방식이 바뀌면 올림 → 예전에 만든 수정본을 다시 쓰지 않게
 
 
 def _ff():
@@ -42,7 +48,7 @@ def _probe(path):
     return dur, fps, auds
 
 
-def _audio_graph(auds, o=("d0", "d1"), fmt="aresample=48000,aformat=sample_fmts=s16:channel_layouts=mono"):
+def _audio_graph(auds, o=("d0", "d1"), fmt="aresample=48000,aformat=sample_fmts=flt:channel_layouts=mono"):
     """소리 → 한 채널짜리 트랙 2개 [d0][d1]. 원본이 트랙 2개 이상이면 앞의 둘, 스테레오 하나면 왼쪽·오른쪽으로 나눔, 한 채널 하나면 똑같이 두 개, 없으면 무음"""
     a, b = o
     if len(auds) >= 2:
@@ -132,23 +138,21 @@ def make(src, job=None, run_prog=None):
     tmp = stem + ".deliver.mxf"
     near = fps and abs(fps - 30000 / 1001) < 0.01
     vf = (f"scale={W}:{H}:force_original_aspect_ratio=decrease:flags=lanczos,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1"
-          + ("" if near else f",fps={FPS}") + ",format=yuv420p")
+          + ("" if near else f",fps={FPS}") + ",format=yuv422p")
     if job is not None:
         job["msg"] = "방송 음량 재는 중 (-24 LKFS 맞추기)"
     gain, limited, bi, btp = _loud_plan(src, auds)
     ag, silent = _audio_graph(auds, ("p0", "p1"))
     lim = _lim() if limited else ""
-    ag += [f"[p0][p1]amerge=inputs=2,volume={gain}dB{lim},aresample=48000,aformat=sample_fmts=s16,asplit=2[q0][q1]",
+    ag += [f"[p0][p1]amerge=inputs=2,volume={gain}dB{lim},aresample=48000,aformat=sample_fmts=s32,asplit=2[q0][q1]",
            "[q0]pan=mono|c0=c0[d0]", "[q1]pan=mono|c0=c1[d1]"]
     fc = ";".join([f"[0:v:0]{vf}[dv]"] + ag)
     cmd = [_ff(), "-y", "-hide_banner", "-loglevel", "error", "-i", src,
            *(["-t", f"{dur:.3f}"] if silent and dur else []),
            "-filter_complex", fc, "-map", "[dv]", "-map", "[d0]", "-map", "[d1]",
-           "-c:v", "mpeg2video", "-profile:v", "4", "-level:v", "4", "-r", FPS,
-           "-b:v", "30M", "-maxrate", "35M", "-minrate", "0", "-bufsize", str(VBV), "-rc_init_occupancy", str(VBV),
-           "-g", "15", "-bf", "2", "-flags", "+cgop", "-sc_threshold", "1000000000", "-dc", DC,
+           *VIDEO_ARGS, "-r", FPS,
            "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv",
-           "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "1",
+           "-c:a", "pcm_s24le", "-ar", "48000", "-ac", "1",
            "-timecode", TIMECODE, "-f", "mxf", tmp]
     if job is not None:
         job["msg"] = "납품 형식(MXF · MPEG-2 HD)으로 저장 중"
@@ -175,7 +179,7 @@ def make(src, job=None, run_prog=None):
     return dst
 
 
-FMT_NOTE = "납품 형식: MXF · MPEG-2 1920x1080 29.97 · 최대 35Mbps · PCM 한 채널 2트랙 · 00:00:00:00 · 음량 -24 LKFS"
+FMT_NOTE = "납품 형식: MXF · XDCAM HD 50 (MPEG-2 4:2:2 50Mbps) 1920x1080 29.97 인터레이스(위 필드 먼저) · PCM 24bit 한 채널 2트랙 · 00:00:00;00 · 음량 -24 LKFS"
 
 
 def tc_of(sec):
@@ -199,11 +203,9 @@ def cut(src, a, b, job=None, run_prog=None):
     amap = ["-map", "0:a:0", "-map", "0:a:1"] if len(auds) >= 2 else (["-map", "0:a:0", "-map", "0:a:0"] if auds else [])
     cmd = [_ff(), "-y", "-hide_banner", "-loglevel", "error", "-ss", f"{a:.3f}", "-i", src, "-t", f"{b - a:.3f}",
            "-map", "0:v:0", *amap,
-           "-c:v", "mpeg2video", "-profile:v", "4", "-level:v", "4", "-r", FPS,
-           "-b:v", "30M", "-maxrate", "35M", "-minrate", "0", "-bufsize", str(VBV), "-rc_init_occupancy", str(VBV),
-           "-g", "15", "-bf", "2", "-flags", "+cgop", "-sc_threshold", "1000000000", "-dc", DC,
+           *VIDEO_ARGS, "-r", FPS,
            "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv",
-           "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "1",
+           "-c:a", "pcm_s24le", "-ar", "48000", "-ac", "1",
            "-timecode", ta, "-f", "mxf", tmp]
     msg = f"구간만 내보내는 중 ({ta} ~ {tb})"
     if job is not None:
