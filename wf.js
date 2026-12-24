@@ -35,7 +35,7 @@
     return [clean(title) || "작업", ...(rest.length ? rest : who).map(([r, n]) => `${ROLE_TAG[r] || r}(${clean(n)})`)].join("_") + ".fog";
   }
 
-  function saveDialog(jid, before, msg) {
+  function saveDialog(jid, before, msg, part) {   // part: { here() → {f, tc} 또는 null, tc(f) } — 있으면 "이 구간만 파트로 저장" 칸을 보임
     return fetch(`/workfile/${jid}/info`).then(r => r.json()).then(inf => {
       if (inf.error) throw inf.error;
       const bk = document.createElement("div"); bk.className = "wfm-bk";
@@ -45,6 +45,10 @@
         <input id="wfT" value="${esc(inf.title)}" placeholder="예: SIP-017_노노세 아이_파트3">
         <div class="two"><div><label>내 이름 <span class="hint">(이 PC에 기억)</span></label><input id="wfN" value="${esc(inf.me.name)}" placeholder="${esc(inf.me.pc)}"></div>
           <div><label>이번에 한 일</label><select id="wfR"><option value="">(적지 않음)</option>${inf.roles.map(r => `<option${r === inf.me.role ? " selected" : ""}>${r}</option>`).join("")}</select></div></div>
+        ${part ? `<label style="display:flex;align-items:center;gap:6px;color:#e7e5e4"><input type="checkbox" id="wfP" style="width:auto"> 이 구간만 파트로 따로 저장 <span class="hint">— 지금 작업은 그대로 두고, 구간 밖은 빼서 새 작업 파일로 (작업 이름은 다르게)</span></label>
+        <div id="wfPB" style="display:none"><div class="two"><div><label>파트 시작</label><div style="display:flex;gap:6px"><input id="wfPa" readonly placeholder="재생선을 옮기고 →"><button id="wfPaB" title="지금 재생선 위치를 파트 시작으로">재생선</button></div></div>
+          <div><label>파트 끝</label><div style="display:flex;gap:6px"><input id="wfPb" readonly placeholder="재생선을 옮기고 →"><button id="wfPbB" title="지금 재생선 위치를 파트 끝으로">재생선</button></div></div></div>
+          <div class="hint">창을 닫지 않고 아래 작업바에서 재생선을 옮긴 뒤 「재생선」을 눌러도 돼요</div></div>` : ""}
         <label>저장될 파일 이름 <span class="hint">— 방송본부 규칙대로 자동</span></label>
         <div class="fn" id="wfF"></div>
         <div class="hint" id="wfW"></div>
@@ -60,18 +64,34 @@
         $("wfW").textContent = inf.last_dir ? `처음 열리는 폴더: ${inf.last_dir} (마지막으로 저장·연 곳)` : inf.share_dir ? `처음 열리는 폴더: ${inf.share_dir}` : "";
       };
       ["wfT", "wfN"].forEach(i => $(i).addEventListener("input", upd)); $("wfR").addEventListener("change", upd); upd();
+      const P = { a: null, b: null };
+      if (part) {
+        $("wfP").onchange = () => {                     // 파트 고르는 동안엔 창 뒤 화면(작업바·영상)을 그대로 만질 수 있게
+          const on = $("wfP").checked, dlg = bk.querySelector(".wfm");
+          $("wfPB").style.display = on ? "" : "none";
+          bk.style.background = on ? "transparent" : ""; bk.style.pointerEvents = on ? "none" : ""; dlg.style.pointerEvents = "auto";
+          bk.style.alignItems = on ? "flex-start" : ""; bk.style.justifyContent = on ? "flex-end" : ""; dlg.style.margin = on ? "70px 20px 0 0" : "";
+        };
+        const take = k => { const h = part.here(); if (!h) return msg("본편을 보고 있을 때 재생선 위치를 잡을 수 있어요", "bad"); P[k] = h.f; $(k === "a" ? "wfPa" : "wfPb").value = h.tc; };
+        $("wfPaB").onclick = () => take("a"); $("wfPbB").onclick = () => take("b");
+      }
       const close = () => bk.remove();
-      $("wfX").onclick = close; bk.addEventListener("pointerdown", e => { if (e.target === bk) close(); });
+      $("wfX").onclick = close; bk.addEventListener("pointerdown", e => { if (e.target === bk && !(part && $("wfP").checked)) close(); });
       bk.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
       const go = where => {
         const body = { title: $("wfT").value, name: $("wfN").value, role: $("wfR").value, where };
+        if (part && $("wfP").checked) {
+          if (P.a == null || P.b == null) return msg("파트 시작과 끝을 「재생선」으로 정해 주세요", "bad");
+          if (clean($("wfT").value) === clean(inf.title)) return msg("파트는 작업 이름을 다르게 적어 주세요 (예: …_파트1)", "bad");
+          body.part = [Math.min(P.a, P.b), Math.max(P.a, P.b)];
+        }
         close();
         if (where === "pick") msg("저장 창을 띄웠어요 — 안 보이면 Alt+Tab 으로 찾아 주세요");
         return Promise.resolve(before && before()).then(() => fetch(`/workfile/${jid}/save`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }))
           .then(r => r.json()).then(r => {
             if (r.error) throw r.error;
             if (r.cancel) return msg("저장을 취소했어요");
-            if (r.saved) return msg(`작업 파일 저장했어요 (${r.parts.join(" · ")}) → ${r.saved}`, "ok");
+            if (r.saved) return msg(`${body.part ? "파트 작업 파일" : "작업 파일"} 저장했어요 (${r.parts.join(" · ")}) → ${r.saved}`, "ok");
             const a = document.createElement("a"); a.href = r.download; a.download = r.name; document.body.appendChild(a); a.click(); a.remove();
             msg(`작업 파일을 내려받았어요: ${r.name}`, "ok");
           }).catch(e => msg("작업 파일 저장 실패: " + e, "bad"));

@@ -11,10 +11,12 @@ W, H = 1920, 1080
 FPS = "30000/1001"
 TIMECODE = "00:00:00;00"   # 29.97 드롭프레임 (방송국 납품 형식, 방송본부 2026-12-16 확인)
 VBV = 597 * 16384                       # 납품 파일의 영상 버퍼 크기 그대로
+DC = "10"                               # 블록 평균 밝기를 10비트로 (기본 8비트는 8x8 칸마다 밝기가 한 단계씩 뚝뚝 끊겨,
+                                        #  매끈한 블러 속이 계단·동심원(나이테)으로 보였음 — 방송본부 12/22·12/23. MPEG-2 Main 프로필 허용 범위)
 LOUD = -24.0                            # 방송 음량 기준 (방송법 제70조의2 · 고시): 평균 -24 LKFS, 허용 ±2dB
 LOUD_TOL = 2.0
 PEAK_MAX = -1.0                         # 소리를 키울 때 최고점이 이 값(dBTP)을 넘으면 그 부분만 눌러서 깨지지 않게
-VER = "loud1"                           # 납품 저장 방식이 바뀌면 올림 → 예전에 만든 수정본을 다시 쓰지 않게
+VER = "loud1-dc10"                           # 납품 저장 방식이 바뀌면 올림 → 예전에 만든 수정본을 다시 쓰지 않게
 
 
 def _ff():
@@ -144,7 +146,7 @@ def make(src, job=None, run_prog=None):
            "-filter_complex", fc, "-map", "[dv]", "-map", "[d0]", "-map", "[d1]",
            "-c:v", "mpeg2video", "-profile:v", "4", "-level:v", "4", "-r", FPS,
            "-b:v", "30M", "-maxrate", "35M", "-minrate", "0", "-bufsize", str(VBV), "-rc_init_occupancy", str(VBV),
-           "-g", "15", "-bf", "2", "-flags", "+cgop", "-sc_threshold", "1000000000",
+           "-g", "15", "-bf", "2", "-flags", "+cgop", "-sc_threshold", "1000000000", "-dc", DC,
            "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv",
            "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "1",
            "-timecode", TIMECODE, "-f", "mxf", tmp]
@@ -199,7 +201,7 @@ def cut(src, a, b, job=None, run_prog=None):
            "-map", "0:v:0", *amap,
            "-c:v", "mpeg2video", "-profile:v", "4", "-level:v", "4", "-r", FPS,
            "-b:v", "30M", "-maxrate", "35M", "-minrate", "0", "-bufsize", str(VBV), "-rc_init_occupancy", str(VBV),
-           "-g", "15", "-bf", "2", "-flags", "+cgop", "-sc_threshold", "1000000000",
+           "-g", "15", "-bf", "2", "-flags", "+cgop", "-sc_threshold", "1000000000", "-dc", DC,
            "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv",
            "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "1",
            "-timecode", ta, "-f", "mxf", tmp]

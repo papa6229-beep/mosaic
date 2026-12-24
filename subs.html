@@ -253,6 +253,7 @@ const $ = id => document.getElementById(id);
 const JID = location.pathname.split("/").filter(Boolean)[1];
 let PW = null, CAPR = null;   // 따로 띄운 영상 화면 창 · 지금 화면 자막 그림
 const V = $("v"), CAP = $("cap"), BADGE = $("vBadge");   // 영상 화면을 다른 창으로 떼어내도 그대로 찾도록 미리 잡아 둠
+let SRC_H0 = 0; const SRC_H = () => SRC_H0 || V.videoHeight || 1080;   // 글자 크기 숫자 = 원본 영상 높이 기준 (미리보기가 작은 영상이어도 같은 숫자, 방송본부 12/23)
 let L = [];            // 자막 줄 [{start,end,src,lang,ko}]
 let BX = [], bsel = -1;   // 글 상자 [{start,end,ko,x,y,style}] — x,y = 글 가운데 위치 (영상 너비·높이 대비 0~1). 영상에 자막과 같이 입힘
 // 절대 금지어 검사 (설정 → 절대 금지어). '보지 마요'·'따뜻해질' 처럼 다른 뜻은 안 걸리게: 낱말 앞이 한글이 아니고, 뒤는 조사거나 끝일 때만
@@ -317,7 +318,7 @@ function fillStyle() {
   $("sShA").value = S.shadow_alpha; $("sShD").value = S.shadow_dist; $("sShB").value = S.shadow_blur;
   $("sBox").checked = !!S.box; $("sBoxC").value = S.box_color; $("sBoxA").value = S.box_alpha; $("sPad").value = S.box_pad; $("sRound").value = S.box_round;
   $("sNarA").value = S.nar_box_alpha;
-  if (document.activeElement !== $("sSizeN")) $("sSizeN").value = Math.round(S.size * (V.videoHeight || 1080)); $("vBottom").textContent = (S.bottom * 100).toFixed(1) + "%"; $("vGap").textContent = (+S.line_gap).toFixed(2);
+  if (document.activeElement !== $("sSizeN")) $("sSizeN").value = Math.round(S.size * SRC_H()); $("vBottom").textContent = (S.bottom * 100).toFixed(1) + "%"; $("vGap").textContent = (+S.line_gap).toFixed(2);
   $("vOutW").textContent = pct(S.outline_w); $("vShA").textContent = pct(S.shadow_alpha); $("vShD").textContent = pct(S.shadow_dist); $("vShB").textContent = pct(S.shadow_blur);
   $("vBoxA").textContent = pct(S.box_alpha); $("vPad").textContent = pct(S.box_pad); $("vRound").textContent = pct(S.box_round); $("vNarA").textContent = pct(S.nar_box_alpha);
   $("sFill").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.f === (S.fill || "solid")));
@@ -361,9 +362,9 @@ fetch("/sub-style").then(r => r.json()).then(d => {
 $("sFont").addEventListener("change", styleChanged);
 $("sSizeN").addEventListener("input", () => {            // 글자 크기를 숫자로 (영상 높이 기준 글자 크기 = 영상에 입힐 때와 같은 숫자)
   const n = +$("sSizeN").value; if (!(n >= 8)) return;
-  $("sSize").value = Math.max(0.01, Math.min(0.2, n / (V.videoHeight || 1080))); styleChanged();
+  $("sSize").value = Math.max(0.01, Math.min(0.2, n / SRC_H())); styleChanged();
 });
-$("sSize").addEventListener("input", () => { $("sSizeN").value = Math.round(+$("sSize").value * (V.videoHeight || 1080)); });
+$("sSize").addEventListener("input", () => { $("sSizeN").value = Math.round(+$("sSize").value * SRC_H()); });
 $("sFontQ").addEventListener("input", fontOptions);
 $("sFill").querySelectorAll("button").forEach(b => b.onclick = () => { fillSel = b.dataset.f; styleChanged(); });
 $("sTarget").querySelectorAll("button").forEach(b => b.onclick = () => { STT = b.dataset.t; fillStyle(); showCap(true); });
@@ -563,7 +564,7 @@ const BX_DEF = { color: "#ffff00" };           // 새 글 상자 기본: 노란 
 const BXC = new Map(); let BXD = null;
 function bxStyle(b) { return { ...ST, ...BX_DEF, ...(b.style || {}) }; }
 function bxRow(b, j) {
-  const sz = Math.round((bxStyle(b).size || 0.046) * (V.videoHeight || 1080));
+  const sz = Math.round((bxStyle(b).size || 0.046) * SRC_H());
   return `<div class="ln${j === bsel ? " sel" : ""}" data-j="${j}">
     <div class="top"><span class="no">${j + 1}</span>
       <input class="t" data-k="start" value="${fmt(b.start, 2)}" title="나오는 시각"><button class="sm" data-b="s" title="시작을 지금 위치로">←지금</button>
@@ -602,7 +603,7 @@ $("bxList").addEventListener("click", e => {
   if (a === "d") { snap(); BX.splice(j, 1); bsel = -1; renderBX(); save(); return; }
   if (a === "s" || a === "e") { snap(); setBT(j, a === "s" ? "start" : "end", V.currentTime); return; }
   if (a === "z-" || a === "z+") {
-    snap(); const H0 = V.videoHeight || 1080, px = Math.round(bxStyle(b).size * H0) + (a === "z+" ? 4 : -4);
+    snap(); const H0 = SRC_H(), px = Math.round(bxStyle(b).size * H0) + (a === "z+" ? 4 : -4);
     b.style = { ...(b.style || {}), size: Math.max(12, Math.min(200, px)) / H0 }; renderBX(); save(); return; }
   if (a === "p") { selBX(j, true); V.play(); return; }
   if (a === "col" || e.target.tagName === "TEXTAREA" || e.target.tagName === "INPUT") { if (j !== bsel) selBX(j, false); return; }
@@ -1468,7 +1469,7 @@ fetch(`/review/${JID}/data`).then(r => r.json()).then(d => {           // 컷 �
     .sort((p, q) => p[0] - q[0]).forEach(c => { if (nm.length && c[0] <= nm[nm.length - 1][1] + 1) nm[nm.length - 1][1] = Math.max(nm[nm.length - 1][1], c[1]); else nm.push(c); });
   CUTS = nm.map(([a, b]) => [a / fps, (b + 1) / fps]); drawTL();
 });
-fetch(`/review/${JID}/data`).then(r => r.json()).then(d => { $("name").textContent = d.meta.name; if (d.meta.mode === "subs") $("toBlur").style.display = "none"; document.title = "자막 편집 — " + d.meta.name; });
+fetch(`/review/${JID}/data`).then(r => r.json()).then(d => { SRC_H0 = +d.meta.H || 0; fillStyle(); $("name").textContent = d.meta.name; if (d.meta.mode === "subs") $("toBlur").style.display = "none"; document.title = "자막 편집 — " + d.meta.name; });
 const waitVideo = () => fetch(`/review/${JID}/video-status`).then(r => r.json()).then(s => {
   if (blurShown) return;
   if (s.ready) { V.src = `/review/${JID}/video` + (s.audio === "ok" ? "?av=1" : ""); if (s.audio === "pending") setTimeout(waitAudio, 3000); return; }

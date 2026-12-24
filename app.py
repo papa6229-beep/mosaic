@@ -2408,6 +2408,35 @@ def workfile_info(jid):
                    share_dir=_share_dir() or "", last_dir=s_.get("wf_dir") or "")
 
 
+def _save_part(d, w, title, pa, pb, tmpd):
+    """지금 작업에서 [pa, pb] 프레임만 남긴 파트 작업 파일 (지금 작업 폴더는 안 건드림): 구간 밖은 빼는 구간으로, 구간 밖에 끼운 영상은 뺌, 새 작업 번호"""
+    import workfile
+    os.makedirs(tmpd)
+    for f in os.listdir(d):
+        p_ = os.path.join(d, f)
+        if os.path.isfile(p_) and f.lower().endswith((".json", ".txt")):
+            shutil.copy2(p_, os.path.join(tmpd, f))
+    r = json.load(open(os.path.join(d, "review.json"), encoding="utf-8"))
+    n = int(r.get("n") or 0)
+    pa, pb = max(0, pa), min(n - 1, pb) if n else pb
+    ep = os.path.join(tmpd, "edits.json")
+    ed = json.load(open(ep, encoding="utf-8")) if os.path.exists(ep) else {"segs": {}, "added": []}
+    cut = dict(ed.get("cut") or {})
+    cuts = [list(x) for x in cut.get("cuts", [])]
+    if pa > 0:
+        cuts.append([0, pa - 1])
+    if n and pb < n - 1:
+        cuts.append([pb + 1, n - 1])
+    cut["cuts"] = cuts
+    cut["ins"] = [it for it in cut.get("ins", []) if pa <= int(it.get("at", 0)) <= pb + 1]
+    ed["cut"] = cut
+    json.dump(ed, open(ep, "w", encoding="utf-8"), ensure_ascii=False)
+    w2 = dict(w, wid=uuid.uuid4().hex, title=title, title_at=time.time(), part=[pa, pb])
+    workfile.put_work(tmpd, w2)
+    data, parts = workfile.save(tmpd)
+    return data, parts, workfile.name_for(w2)
+
+
 @app.post("/workfile/<jid>/save")
 def workfile_save(jid):
     """작업 파일 저장. 받는 것: title(작업 이름) · name·role(내 이름·역할 — 이 PC에 기억) · where:
@@ -2428,16 +2457,35 @@ def workfile_save(jid):
         _put_set(s_)
     w = workfile.work(d)
     t = workfile.clean_name(b.get("title")) if "title" in b else ""
-    if t and t != w.get("title"):
+    part = b.get("part")                                   # [시작, 끝] 본편 프레임 — 이 구간만 따로 파트로 저장 (지금 작업은 그대로)
+    if part:
+        try:
+            pa, pb = sorted(int(x) for x in part[:2])
+        except Exception:
+            return jsonify(error="파트 구간이 이상해요"), 400
+        if not t or t == w.get("title"):
+            return jsonify(error="파트는 작업 이름을 다르게 적어 주세요 (예: …_파트1)"), 400
+    elif t and t != w.get("title"):
+        # 방송본부 12/23: 이름을 바꿔 저장(파트1·파트2 …)해도 작업 번호가 같아서, 나중에 열면 같은 작업으로 보고 합쳐지던 것
+        # → 이름이 바뀌면 다른 작업으로 (새 작업 번호). 예전 이름으로 저장한 파일은 열면 따로 작업이 됨
+        w["wid"] = uuid.uuid4().hex
         w["title"], w["title_at"] = t, time.time()
     me = _me()
     if me["role"] in workfile.ROLES:                       # 이번 저장을 한 사람을 그 역할에 적음
         w.setdefault("credits", {})[me["role"]] = {"name": me["name"] or me["pc"], "at": time.time()}
-    workfile.put_work(d, w)
-    data, parts = workfile.save(d)
+    if part:
+        import tempfile
+        tmpd = os.path.join(tempfile.gettempdir(), "fog_part_" + uuid.uuid4().hex[:8])
+        try:
+            data, parts, name = _save_part(d, w, t, pa, pb, tmpd)
+        finally:
+            shutil.rmtree(tmpd, ignore_errors=True)
+    else:
+        workfile.put_work(d, w)
+        data, parts = workfile.save(d)
+        name = workfile.file_name(d)
     if not parts:
         return jsonify(error="아직 저장할 작업 내용이 없어요 (블러나 자막을 먼저 만들어 주세요)"), 400
-    name = workfile.file_name(d)
     where = b.get("where") or ("share" if _share_dir() and request.args.get("download") != "1" else "download")
     p = None
     if where == "pick":
