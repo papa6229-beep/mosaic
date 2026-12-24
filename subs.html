@@ -167,7 +167,7 @@
       <span class="tc"><b id="tc">0:00:00.0</b></span>
     </div>
     <div class="tlbar"><span>소리·자막</span><button id="zOut" title="더 넓게 보기 (- 키)">－</button><button id="zIn" title="더 자세히 보기 (+ 키)">＋</button><span id="zSpan"></span>
-      <span style="flex:1"></span><span class="gapc" id="gapN"></span><button id="bGap" title="소리는 있는데 자막이 없는 다음 곳으로 (G)">다음 빈 곳 ▶ (G)</button><button id="bChkP" title="'확인 필요' 표시가 붙은 이전 줄로 (Z) — 앞뒤 문맥 맞출 때">◀ 이전 확인 필요 (Z)</button><button id="bChk" title="'확인 필요' 표시가 붙은 다음 줄로 (C)">다음 확인 필요 ▶ (C)</button>
+      <span style="flex:1"></span><span class="gapc" id="tinyN" style="color:#f87171"></span><button id="bTiny" title="앞 줄과 살짝(0.5초 안) 떨어진 다음 자막으로 — 연달아 붙어야 하는 줄이 떨어졌는지 확인">다음 떨어진 곳 ▶</button><span class="gapc" id="gapN"></span><button id="bGap" title="소리는 있는데 자막이 없는 다음 곳으로 (G)">다음 빈 곳 ▶ (G)</button><button id="bChkP" title="'확인 필요' 표시가 붙은 이전 줄로 (Z) — 앞뒤 문맥 맞출 때">◀ 이전 확인 필요 (Z)</button><button id="bChk" title="'확인 필요' 표시가 붙은 다음 줄로 (C)">다음 확인 필요 ▶ (C)</button>
       <button id="bSpell" title="자주 틀리는 맞춤법(되요→돼요, 어떻해→어떡해, 몇일→며칠, 할께→할게 …)을 모든 줄에서 한 번에 고쳐요 (Ctrl+Z로 되돌리기)">맞춤법 고치기</button>
       <button id="bImp" title="다른 곳에서 고친 한국어 자막(SRT)을 불러와 지금 자막을 바꿔요 — 이 프로그램에서 받은 자막(편집 반영 포함)을 AI 등으로 고친 뒤 다시 넣을 때 · 줄마다 같은 시간의 일본어 원문이 같이 붙어요 · Ctrl+Z로 되돌리기">SRT 자막 불러오기</button><input type="file" id="impF" accept=".srt" style="display:none">
       <button id="bFinal" title="자막팀이 다 고친 완성 자막(SRT — 프리미어에서 고친 것도)을 올리면, 이 영상의 자동 자막과 짝지어 번역 기억에 쌓아요. 다음 번역부터 비슷한 줄은 그 표현으로 번역해요">완성 자막 올려 학습</button><input type="file" id="finalF" accept=".srt" style="display:none"></div>
@@ -804,6 +804,10 @@ function tick() {
     if (!inside && viewIn) VIEWA = null;
     viewIn = inside;
   }
+  if (!V.paused && CUTS.length) {                     // 컷 편집으로 뺀 곳은 재생하면서 건너뜀 (완성본처럼)
+    const t = V.currentTime, c = CUTS.find(c => t >= c[0] && t < c[1] - 0.02);
+    if (c) V.currentTime = c[1];
+  }
   $("tc").textContent = fmt(V.currentTime); showCap(); drawTL();
 }
 function loop() { tick(); if (!V.paused) requestAnimationFrame(loop); }
@@ -819,10 +823,18 @@ $("bUndo").onclick = undo;
 
 // ---------- 아래 막대 (자막 위치 한눈에) ----------
 // ---------- 소리·자막 타임라인 ----------
-let WV = null, SPAN = 20, GAPS = [], gapKey = "";
+let WV = null, SPAN = 20, GAPS = [], gapKey = "", CUTS = [];
 fetch(`/review/${JID}/wave`).then(r => r.json()).then(d => { if (d.v) { WV = d; drawTL(); } }).catch(() => {});
+let TINY = [], tinyKey = "";
+function countTiny() {                 // 살짝 떨어진 줄 (0.5초 안의 틈) 개수 — 위쪽 표시 옆에 같이 보여 줌
+  const ord = L.filter(l => !l.del).slice().sort((p, q) => p.start - q.start);
+  TINY = [];
+  for (let k = 1; k < ord.length; k++) { const g = ord[k].start - ord[k - 1].end; if (g > 0.004 && g < 0.5) TINY.push([ord[k - 1].end, ord[k].start]); }
+  const el = $("tinyN"); if (el) el.textContent = TINY.length ? `떨어진 곳 ${TINY.length}군데` : "";
+}
 function calcGaps() {        // 소리는 있는데 자막이 없는 곳 (0.4초 이상)
   const key = L.length + ":" + L.reduce((a, l) => a + l.start + l.end, 0);
+  if (key !== tinyKey) { tinyKey = key; countTiny(); }
   if (!WV || key === gapKey) return; gapKey = key;
   const hop = WV.hop, th = WV.th * 100, cov = new Uint8Array(WV.v.length);
   L.forEach(l => { for (let k = Math.max(0, Math.floor((l.start - 0.3) / hop)); k < Math.min(cov.length, Math.ceil((l.end + 0.3) / hop)); k++) cov[k] = 1; });
@@ -888,15 +900,36 @@ function drawTL() {
     x.fillStyle = "rgba(255,255,255,.18)"; x.fillRect(0, base, w, 1);   // 기준선
   }
   GAPS.forEach(g => { if (g[1] < a || g[0] > a + span) return; x.fillStyle = "rgba(239,68,68,.28)"; x.fillRect(sx(g[0]), top, sx(g[1]) - sx(g[0]), H2); });
+  // 컷 편집으로 뺀 구간: 어둡게 + 빗금 + '컷' (재생할 때 건너뜀)
+  CUTS.forEach(([c0, c1]) => {
+    if (c1 < a || c0 > a + span) return;
+    const x0 = Math.max(0, sx(c0)), x1 = Math.min(w, sx(c1));
+    x.fillStyle = "rgba(10,9,8,.72)"; x.fillRect(x0, 4, x1 - x0, h - 4);
+    x.save(); x.beginPath(); x.rect(x0, top, x1 - x0, H2); x.clip(); x.strokeStyle = "rgba(239,68,68,.35)"; x.lineWidth = 1;
+    for (let k = x0 - H2; k < x1; k += 10) { x.beginPath(); x.moveTo(k, h); x.lineTo(k + H2, top); x.stroke(); }
+    x.restore();
+    x.fillStyle = "#f87171"; x.font = "bold 12px sans-serif"; if (x1 - x0 > 30) x.fillText("컷", x0 + 4, top + 50);
+  });
   // 자막 칸
+  const ord = L.map((l, i) => i).filter(i => !L[i].del).sort((p, q) => L[p].start - L[q].start);
   L.forEach((l, i) => {
     if (l.end < a || l.start > a + span) return;
     const y = top + 4, hh = 30;
     x.fillStyle = i === sel ? "rgba(3,105,161,.92)" : "rgba(68,64,60,.88)"; x.fillRect(sx(l.start), y, Math.max(2, sx(l.end) - sx(l.start)), hh);
+    x.strokeStyle = "rgba(250,250,249,.55)"; x.lineWidth = 1; x.strokeRect(Math.round(sx(l.start)) + 0.5, y + 0.5, Math.max(1, Math.round(sx(l.end) - sx(l.start)) - 1), hh - 1);   // 칸마다 테두리 — 붙은 줄도 경계가 보이게 (방송본부 12/24)
     if (i === sel) { x.fillStyle = "#7dd3fc"; x.fillRect(sx(l.start), y, 4, hh); x.fillRect(sx(l.end) - 4, y, 4, hh); }   // 양 끝 손잡이 (끌어서 시작·끝 조절)
     x.fillStyle = "#fafaf9"; x.font = "14px sans-serif"; x.save(); x.beginPath(); x.rect(sx(l.start), y, sx(l.end) - sx(l.start), hh); x.clip();
     x.fillText((l.ko || l.src || "").replace(/\n/g, " "), sx(l.start) + 4, y + 20); x.restore();
   });
+  // 살짝 떨어진 자막 (1프레임 ~ 0.5초 틈): 붉은 표시 — 연달아 붙어야 하는 줄이 고치다 떨어진 곳 (방송본부 12/24)
+  for (let k = 1; k < ord.length; k++) {
+    const p0 = L[ord[k - 1]], p1 = L[ord[k]], g0 = p0.end, g1 = p1.start;
+    if (g1 - g0 > 0.004 && g1 - g0 < 0.5 && g1 >= a && g0 <= a + span) {
+      const y = top + 4, gx = sx(g0), gw = Math.max(4, sx(g1) - gx);
+      x.fillStyle = "#ef4444"; x.fillRect(gx - (gw === 4 ? 2 - (sx(g1) - gx) / 2 : 0), y - 3, gw, 36);
+      x.beginPath(); x.moveTo(gx - 5, y - 9); x.lineTo(gx + 5 + (sx(g1) - gx), y - 9); x.lineTo(gx + (sx(g1) - gx) / 2, y - 2); x.closePath(); x.fill();
+    }
+  }
   BX.forEach((b, j) => {                               // 글 상자 (노란 줄, 맨 아래)
     if (b.end < a || b.start > a + span) return;
     x.fillStyle = j === bsel ? "#fde047" : "rgba(250,204,21,.6)"; x.fillRect(sx(b.start), h - 9, Math.max(2, sx(b.end) - sx(b.start)), 6);
@@ -943,6 +976,12 @@ function nextGap() {
   VIEWA = null; V.pause(); V.currentTime = Math.max(0, g[0] - 0.3); tick();
   msg(`빈 곳 ${GAPS.indexOf(g) + 1}/${GAPS.length} — 들어 보고 대사면 '+ 지금 위치에 줄 추가'`, "ok");
 }
+$("bTiny").onclick = () => {
+  if (!TINY.length) { msg("떨어진 곳이 없어요 — 연달아 있는 줄은 다 붙어 있어요", "ok"); return; }
+  const g = TINY.find(g => g[0] > V.currentTime + 0.05) || TINY[0];
+  VIEWA = null; V.pause(); V.currentTime = Math.max(0, g[0] - 1);
+  msg(`떨어진 곳 ${TINY.indexOf(g) + 1}/${TINY.length} — ${Math.max(1, Math.round((g[1] - g[0]) * FPS))}프레임 틈 (붉은 표시)`, "ok");
+};
 $("bGap").onclick = nextGap;
 let CHK = null;                                // 마지막으로 C로 간 줄 (시작이 0.2초 안으로 붙은 줄들에서 같은 줄에 멈추지 않게)
 function nextCheck() {
@@ -1422,6 +1461,13 @@ function pollSubs() {
 
 // ---------- 시작 ----------
 let blurShown = false;
+fetch(`/review/${JID}/data`).then(r => r.json()).then(d => {           // 컷 편집으로 뺀 구간 (초) — 자막 화면에서도 보이고, 재생할 때 건너뜀 (방송본부 12/24)
+  const fps = +d.meta.fps || 29.97;
+  const rs = ((d.edits || {}).cut || {}).cuts || [], n = d.meta.n || 1e12, nm = [];
+  rs.map(([a, b]) => [Math.max(0, Math.round(Math.min(a, b))), Math.min(n - 1, Math.round(Math.max(a, b)))]).filter(c => c[1] >= c[0])
+    .sort((p, q) => p[0] - q[0]).forEach(c => { if (nm.length && c[0] <= nm[nm.length - 1][1] + 1) nm[nm.length - 1][1] = Math.max(nm[nm.length - 1][1], c[1]); else nm.push(c); });
+  CUTS = nm.map(([a, b]) => [a / fps, (b + 1) / fps]); drawTL();
+});
 fetch(`/review/${JID}/data`).then(r => r.json()).then(d => { $("name").textContent = d.meta.name; if (d.meta.mode === "subs") $("toBlur").style.display = "none"; document.title = "자막 편집 — " + d.meta.name; });
 const waitVideo = () => fetch(`/review/${JID}/video-status`).then(r => r.json()).then(s => {
   if (blurShown) return;

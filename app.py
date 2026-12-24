@@ -2767,6 +2767,45 @@ def review_subs_line_tr(jid):
         sub_lock.release()
 
 
+def _subs_skip_cut(d):
+    """컷 편집으로 뺀 구간의 자막은 만들지 않음 (방송본부 12/24: 컷 편집 뒤 자막을 만들면 잘린 곳까지 자막이 생겼음).
+    통째로 잘린 곳 안의 줄은 빼고, 잘린 곳에 걸친 줄은 남는 쪽으로 줄임. 받아쓴 원래 줄(lines_orig 등)은 그대로 둠"""
+    try:
+        import cutedit
+        r = json.load(open(os.path.join(d, "review.json"), encoding="utf-8"))
+        ep = os.path.join(d, "edits.json")
+        cut = (json.load(open(ep, encoding="utf-8")).get("cut") or {}) if os.path.exists(ep) else {}
+        rs = cutedit.norm(cut, r["n"])
+        if not rs:
+            return 0
+        fps = float(r["fps"])
+        cs = [(a / fps, (b + 1) / fps) for a, b in rs]
+        p = os.path.join(d, "subs.json")
+        sj = json.load(open(p, encoding="utf-8"))
+        out, gone = [], 0
+        for l in sj.get("lines") or []:
+            s0, e0 = float(l["start"]), float(l["end"])
+            for a, b in cs:
+                if s0 >= a - 0.01 and e0 <= b + 0.01:        # 통째로 잘림
+                    s0 = e0
+                    break
+                if a <= s0 < b:                              # 앞이 잘림 → 컷 끝부터
+                    s0 = b
+                if a < e0 <= b:                              # 뒤가 잘림 → 컷 시작까지
+                    e0 = a
+            if e0 - s0 < 0.3:
+                gone += 1
+                continue
+            out.append(dict(l, start=round(s0, 3), end=round(e0, 3)) if (s0, e0) != (l["start"], l["end"]) else l)
+        if gone or out != sj.get("lines"):
+            sj["lines"] = out
+            json.dump(sj, open(p, "w", encoding="utf-8"), ensure_ascii=False)
+        return gone
+    except Exception:
+        traceback.print_exc()
+        return 0
+
+
 def start_subs(jid, src, profile=None, retranslate=False, fresh=False):
     """자막 만들기를 뒤에서 시작 (한 번에 하나씩). 진행 상황은 sub_state[jid]"""
     st = sub_state.get(jid)
@@ -2784,6 +2823,8 @@ def start_subs(jid, src, profile=None, retranslate=False, fresh=False):
                     _kill_leftovers()           # 앞에서 멈춘 자막 작업이 남긴 프로그램이 메모리를 잡고 있으면 정리
                 _free_gpu()                     # 탐지 모델이 차지한 그래픽카드 메모리를 비워서 받아쓰기 모델이 들어갈 자리 확보
                 subs.make_subtitles(src, os.path.join(JOBS, jid, "subs.json"), st, profile, retranslate, fresh)
+                if not st.get("sub_error"):
+                    _subs_skip_cut(os.path.join(JOBS, jid))
             except Exception as e:
                 st.update(sub_done=True, sub_error=st.get("sub_error") or str(e)[:300])
     threading.Thread(target=run, daemon=True).start()
