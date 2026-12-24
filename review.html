@@ -255,6 +255,14 @@
       <input type="file" id="insFile" accept="video/*,.mxf,.MXF" style="display:none">
       <div class="row"><span class="muted">넣을 곳</span><button id="insCur" class="main">지금 위치 앞</button><button id="insHead">맨 앞</button><button id="insTail">맨 뒤</button><button id="insClose">닫기</button></div>
     </div>
+    <div class="row"><button id="bLay" title="다른 장면의 화면 일부(OAP 글자 등)나 소리를 가져와 원하는 자리에 위 트랙으로 겹쳐요 — 프리미어 V2·A2 트랙처럼">＋ 위 트랙에 겹치기 (다른 장면 OAP·소리)</button></div>
+    <div id="layBox" style="display:none">
+      <div class="row"><span class="muted">가져올 곳</span><button id="layA" title="재생선 자리를 가져올 시작으로">시작 ← 재생선</button><span id="layAV" class="muted">-</span><button id="layB" title="재생선 자리를 가져올 끝으로">끝 ← 재생선</button><span id="layBV" class="muted">-</span></div>
+      <div class="row"><span class="muted">가져올 부분</span><button id="layR" title="영상 위에서 가져올 부분을 네모로 끌어서 정해요 (OAP 글자 자리 등)">▭ 화면에서 네모로</button><button id="layF" title="화면 전체를 가져와요">전체 화면</button><span id="layRV" class="muted">전체</span></div>
+      <div class="row"><span class="muted">소리</span><select id="layAu"><option value="none">안 가져옴 (화면만)</option><option value="mix">가져와서 같이 섞기</option><option value="only">가져온 소리로 바꾸기</option></select></div>
+      <div class="row"><span class="muted">붙일 곳</span><button id="layGo" class="main" title="재생선 자리부터 겹쳐요">재생선 자리에 겹치기</button><button id="layX">닫기</button></div>
+    </div>
+    <div id="layList" class="cutl"></div>
     <div id="cutList" class="cutl"></div>
     </div></div>
     <div class="ac" data-k="notes"><div class="at">의견 <span class="as" id="sumNote"></span></div><div class="ab">
@@ -801,6 +809,7 @@ function draw() {
     else octx.ellipse(ox + (x0 + x1) / 2 * s, oy + (y0 + y1) / 2 * s, Math.abs(x1 - x0) / 2 * s, Math.abs(y1 - y0) / 2 * s, 0, 0, Math.PI * 2);
     octx.stroke(); octx.restore();
   }
+  { const { s: s_, ox: ox_, oy: oy_ } = view(); layOverlay(ox_, oy_, s_); }
   showSubs();
 }
 
@@ -1016,6 +1025,11 @@ function drawTrk() {
     if (p.sub === 0) { const tot = PIECES.filter(q => q.kind === "i" && q.k === p.k).reduce((s, q) => s + (q.lb - q.la) / q.rf, 0);
       label(`＋ ${p.it.name} · ${tot.toFixed(1)}초` + (p.sp !== 1 ? ` · 속도 ${Math.round(p.sp * 100)}%` : "") + (p.it.off ? " · 꺼짐" : "") + (p.it.mode === "over" ? " · 덮어쓰기" : "") + (st === "busy" ? ` · 블러 만드는 중 ${p.inf.pct || 0}%` : ""), x0, x1, 0, p.it.off ? "#a1a1aa" : "#ffffff"); }
     x_.fillStyle = "rgba(34,197,94,.18)"; x_.fillRect(x0, TRH + 2, Math.max(2, x1 - x0), TRH);   // 본편 줄의 그 자리 (끼워 넣은 영상이 나오는 동안)
+  }
+  for (const it of (CUT().layers || [])) {        // 위 트랙에 겹친 조각 (보라색 · 위 줄 아래쪽)
+    const x0 = txG(toG(it.at, MAIN)), x1 = txG(toG(Math.min(MM().n - 1, it.at + (it.s1 - it.s0) + 1), MAIN)); if (x1 < 0 || x0 > w) continue;
+    x_.fillStyle = it.off ? "#3f3f46" : "#a21caf"; x_.fillRect(x0 + 1, TRH - 11, Math.max(2, x1 - x0 - 2), 9);
+    x_.save(); x_.beginPath(); x_.rect(x0, TRH - 12, Math.max(0, x1 - x0), 11); x_.clip(); x_.fillStyle = "#fff"; x_.font = "bold 9px sans-serif"; x_.fillText("▤ 겹침", Math.max(0, x0) + 4, TRH - 3); x_.restore(); anyIns = true;
   }
   for (const p of PIECES) if (p.split) { const x = txG(p.g0); if (x < -4 || x > w + 4) continue; x_.fillStyle = "#e7e5e4"; x_.fillRect(x - 1, TRH + 2, 2, TRH); }   // 편집 추가로 나눈 자리 (흰 세로줄)
   SEAMS.forEach(g => { const x = txG(g); if (x < -8 || x > w + 8) return; x_.fillStyle = "#ef4444"; x_.fillRect(x - 1.5, 0, 3, h); x_.font = "bold 11px sans-serif"; x_.fillText("✂", x + 3, h - 6); });
@@ -1787,7 +1801,71 @@ function cutPreview(a, b) {                  // 빼기 직후: 뺀 곳 2초 앞�
   cutPrevT = setTimeout(tick, 100);
 }
 function insWhere(at) { return at <= 0 ? "맨 앞" : at >= MM().n ? "맨 뒤" : fmtG(at) + " 앞"; }
+// ---------- 위 트랙 겹치기 (방송본부 12/22·12/23 11번: 다른 장면의 OAP 글자·소리를 원하는 자리에 겹쳐 넣기 — 프리미어 V2·A2처럼) ----------
+const LAYD = { a: null, b: null, crop: null }; let layPick = null;
+function LAYS() { const c = CUT(); c.layers = c.layers || []; return c.layers; }
+function layMain() { if (CJ !== MAIN) { msg("본편을 보고 있을 때 써 주세요 (끼워 넣은 영상 말고)", "bad"); return false; } return true; }
+function layUpd() { $("layAV").textContent = LAYD.a == null ? "-" : fmtG(toG(LAYD.a, MAIN)); $("layBV").textContent = LAYD.b == null ? "-" : fmtG(toG(LAYD.b, MAIN));
+  $("layRV").textContent = LAYD.crop ? `네모 ${LAYD.crop[2]}×${LAYD.crop[3]}` : "전체"; }
+$("bLay").onclick = () => { $("layBox").style.display = $("layBox").style.display === "block" ? "none" : "block"; layUpd(); };
+$("layX").onclick = () => { $("layBox").style.display = "none"; layPick = null; draw(); };
+$("layA").onclick = () => { if (!layMain()) return; LAYD.a = cur; layUpd(); };
+$("layB").onclick = () => { if (!layMain()) return; LAYD.b = cur; layUpd(); };
+$("layF").onclick = () => { LAYD.crop = null; layPick = null; layUpd(); draw(); };
+$("layR").onclick = () => { if (!layMain()) return; V.pause(); layPick = {}; msg("영상 위에서 가져올 부분을 네모로 끌어 주세요 (Esc 취소)"); };
+$("layGo").onclick = () => {
+  if (!layMain()) return;
+  if (LAYD.a == null || LAYD.b == null || LAYD.a === LAYD.b) return msg("가져올 곳의 시작과 끝을 재생선으로 정해 주세요", "bad");
+  const a = Math.min(LAYD.a, LAYD.b), b = Math.max(LAYD.a, LAYD.b);
+  snapCut(); LAYS().push({ at: cur, s0: a, s1: b, crop: LAYD.crop ? [...LAYD.crop] : null, audio: $("layAu").value }); changed(); showLays();
+  msg(`${fmtG(toG(cur, MAIN))}부터 ${((b - a + 1) / MF).toFixed(1)}초 겹쳤어요 (Ctrl+Z 되돌리기)`, "ok");
+};
+OV.addEventListener("pointerdown", ev => {          // 가져올 부분 네모 그리기 (다른 동작보다 먼저)
+  if (!layPick || ev.button !== 0) return;
+  ev.stopImmediatePropagation(); ev.preventDefault();
+  const [x, y] = toVid(ev); layPick = { x0: x, y0: y, x1: x, y1: y, on: true }; OV.setPointerCapture(ev.pointerId);
+}, true);
+OV.addEventListener("pointermove", ev => { if (!layPick || !layPick.on) return; ev.stopImmediatePropagation(); const [x, y] = toVid(ev); layPick.x1 = x; layPick.y1 = y; draw(); }, true);
+OV.addEventListener("pointerup", ev => {
+  if (!layPick || !layPick.on) return; ev.stopImmediatePropagation();
+  const c = v => Math.round(v), x0 = Math.max(0, Math.min(layPick.x0, layPick.x1)), y0 = Math.max(0, Math.min(layPick.y0, layPick.y1));
+  const x1 = Math.min(M.W, Math.max(layPick.x0, layPick.x1)), y1 = Math.min(M.H, Math.max(layPick.y0, layPick.y1));
+  layPick = null;
+  if (x1 - x0 < 8 || y1 - y0 < 8) { msg("네모가 너무 작아요 — 다시 끌어 주세요", "bad"); draw(); return; }
+  LAYD.crop = [c(x0) - c(x0) % 2, c(y0) - c(y0) % 2, (c(x1 - x0) >> 1) << 1, (c(y1 - y0) >> 1) << 1]; layUpd(); draw(); msg("가져올 부분을 정했어요", "ok");
+}, true);
+document.addEventListener("keydown", ev => { if (ev.key === "Escape" && layPick) { layPick = null; draw(); } }, true);
+function showLays() {
+  const el = $("layList"); if (!el || !M) return;
+  const L = (CUT().layers || []);
+  el.innerHTML = L.map((it, i) => `<div class="it"><button class="go" data-lg="${it.at}">▤ ${fmtG(toG(it.at, MAIN))}부터 ${((it.s1 - it.s0 + 1) / MF).toFixed(1)}초 · ${fmtG(toG(it.s0, MAIN))}에서 가져옴 · ${it.crop ? "네모" : "전체"} · ${{ none: "화면만", mix: "소리 섞기", only: "소리 바꾸기" }[it.audio] || "화면만"}${it.off ? " · 꺼짐" : ""}</button><button data-lo="${i}" title="켜기 / 끄기">${it.off ? "켜기" : "끄기"}</button><button class="x" data-lx="${i}" title="지우기">✕</button></div>`).join("");
+}
+$("layList").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.lg != null) { V.pause(); setFrame(+b.dataset.lg); return; }
+  if (b.dataset.lo != null) { snapCut(); const it = LAYS()[+b.dataset.lo]; it.off = !it.off; changed(); showLays(); return; }
+  if (b.dataset.lx != null) { snapCut(); LAYS().splice(+b.dataset.lx, 1); changed(); showLays(); msg("겹친 조각을 지웠어요", "ok"); }
+});
+const LV = document.createElement("video"); LV.muted = true; LV.preload = "auto"; LV.playsInline = true;   // 위 트랙 미리보기용 (가져온 장면)
+LV.addEventListener("seeked", () => draw());
+function layOverlay(ox, oy, s) {                 // 미리보기: 지금 자리에 겹친 조각을 화면에 그려 줌 (결과와 같은 자리·크기)
+  if (layPick && layPick.on) { octx.save(); octx.strokeStyle = "#e879f9"; octx.lineWidth = 2 * DPR(); octx.setLineDash([6, 4]);
+    octx.strokeRect(ox + Math.min(layPick.x0, layPick.x1) * s, oy + Math.min(layPick.y0, layPick.y1) * s, Math.abs(layPick.x1 - layPick.x0) * s, Math.abs(layPick.y1 - layPick.y0) * s); octx.restore(); }
+  if (typeof CJ === "undefined" || CJ !== MAIN || !CTX[MAIN]) return;
+  const L = (CUT().layers || []).filter(it => !it.off && cur >= it.at && cur <= it.at + (it.s1 - it.s0));
+  if (!L.length) return;
+  if (LV.dataset.src !== CTX[MAIN].src) { LV.src = CTX[MAIN].src; LV.dataset.src = CTX[MAIN].src; }
+  for (const it of L) {
+    const t = (it.s0 + (cur - it.at)) / M.fps;
+    if (Math.abs(LV.currentTime - t) > 0.5 / M.fps && !LV.seeking) { LV.currentTime = t; }
+    if (LV.readyState < 2 || LV.seeking) continue;
+    const k = (LV.videoWidth || M.W) / M.W, cr = it.crop || [0, 0, M.W, M.H];
+    try { octx.drawImage(LV, cr[0] * k, cr[1] * k, cr[2] * k, cr[3] * k, ox + cr[0] * s, oy + cr[1] * s, cr[2] * s, cr[3] * s); } catch (e) {}
+    if (it.crop) { octx.save(); octx.strokeStyle = "rgba(232,121,249,.8)"; octx.lineWidth = 1.5 * DPR(); octx.strokeRect(ox + cr[0] * s, oy + cr[1] * s, cr[2] * s, cr[3] * s); octx.restore(); }
+  }
+}
 function showCuts() {
+  showLays();
   const el = $("cutList"); if (!el || !M) return;
   const c = CUT(), items = [];
   c.cuts.forEach(([a, b], i) => items.push({ t: a, h: `<div class="it cut"><button class="go" data-g="${toG(a, MAIN)}">✂ ${fmtG(a)} ~ ${fmtG(b)} 빼기 · ${((b - a + 1) / MF).toFixed(1)}초</button><button class="x" data-cut="${i}" title="이 빼기 취소">✕</button></div>` }));

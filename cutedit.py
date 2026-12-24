@@ -466,3 +466,97 @@ def apply(src_out, cut, n, D, ofr, enc, fmt, W, H, info, job, run_prog, hw=False
         raise RuntimeError("컷 편집 반영 실패: " + r.stderr.decode("utf-8", "ignore")[-400:])
     os.replace(tmp, src_out)
     return total
+
+
+def layer_list(cut, n, fps):
+    """위 트랙에 겹치는 조각 (방송본부 12/22·12/23 11번: 다른 장면의 OAP 글자·소리를 원하는 자리에 겹쳐 넣기).
+    → [(붙일 시각 초, 가져올 시작 초, 가져올 끝 초, 자르기 [x,y,w,h] 또는 None, 소리 'none'/'mix'/'only')]  (모두 본편 원래 시간대)"""
+    out = []
+    for it in (cut or {}).get("layers", []) or []:
+        if not it or it.get("off"):
+            continue
+        try:
+            at, s0, s1 = int(it["at"]), int(it["s0"]), int(it["s1"])
+        except Exception:
+            continue
+        s0, s1 = max(0, min(s0, s1)), min(n - 1, max(s0, s1))
+        if s1 <= s0 or not (0 <= at < n):
+            continue
+        cr = it.get("crop")
+        if cr:
+            try:
+                cr = [int(round(float(v))) for v in cr[:4]]
+                cr = cr if cr[2] >= 8 and cr[3] >= 8 else None
+            except Exception:
+                cr = None
+        out.append((at / fps, s0 / fps, (s1 + 1) / fps, cr, it.get("audio") if it.get("audio") in ("mix", "only") else "none"))
+    return out
+
+
+def _acodecs(auds):
+    acod = []
+    for j, A in enumerate(auds):
+        c = A["codec"]
+        if c.startswith("pcm_"):
+            acod += [f"-c:a:{j}", c]
+        elif c in ("aac", "ac3", "mp2", "eac3", "flac", "alac", "opus", "mp3"):
+            acod += [f"-c:a:{j}", {"mp3": "libmp3lame", "opus": "libopus"}.get(c, c)] + ([f"-b:a:{j}", str(A["br"])] if A["br"] else [])
+        else:
+            acod += [f"-c:a:{j}", "aac", f"-b:a:{j}", str(A["br"] or 256000)]
+    return acod
+
+
+def apply_layers(src_out, cut, n, fps, ofr, enc, fmt, W, H, info, job, run_prog):
+    """완성된 결과 영상(원래 시간대)에 위 트랙 조각을 겹쳐 같은 이름으로 바꿔 놓음 (컷 편집보다 먼저 — 그래야 뺀 구간도 같이 빠짐)"""
+    ls = layer_list(cut, n, fps)
+    if not ls:
+        return 0
+    main = _info(src_out)
+    auds = main["audio"]
+    fc = []
+    K = len(ls)
+    fc.append(f"[1:v]split={K}" + "".join(f"[ls{k}]" for k in range(K)) if K > 1 else "[1:v]null[ls0]")
+    base = "[0:v]"
+    for k, (at, a, b, cr, au) in enumerate(ls):
+        crop = f",crop={cr[2]}:{cr[3]}:{cr[0]}:{cr[1]}" if cr else ""
+        x, y = (cr[0], cr[1]) if cr else (0, 0)
+        fc.append(f"[ls{k}]trim=start={a:.6f}:end={b:.6f},setpts=PTS-STARTPTS+{at:.6f}/TB{crop},format={fmt}[lc{k}]")
+        nb = f"[vb{k}]"
+        fc.append(f"{base}[lc{k}]overlay=x={x}:y={y}:eof_action=pass:repeatlast=0:format=auto{nb}")
+        base = nb
+    vout = base
+    amap = []
+    for j in range(len(auds)):
+        mixes = [(k, it) for k, it in enumerate(ls) if it[4] in ("mix", "only")]
+        if not mixes:
+            amap += ["-map", f"0:a:{j}"]
+            continue
+        only = [(it[0], it[0] + (it[2] - it[1])) for _, it in mixes if it[4] == "only"]
+        ex = "+".join(f"between(t,{s:.4f},{e:.4f})" for s, e in only)
+        fc.append(f"[0:a:{j}]" + (f"volume=0:enable='{ex}'" if only else "anull") + f"[ab{j}]")
+        if len(mixes) > 1:
+            fc.append(f"[1:a:{j}]asplit={len(mixes)}" + "".join(f"[as{j}_{m}]" for m in range(len(mixes))))
+        srcs = [f"[as{j}_{m}]" for m in range(len(mixes))] if len(mixes) > 1 else [f"[1:a:{j}]"]
+        labs = []
+        for m, (k, (at, a, b, cr, au)) in enumerate(mixes):
+            ms = int(round(at * 1000))
+            fc.append(f"{srcs[m]}atrim=start={a:.6f}:end={b:.6f},asetpts=PTS-STARTPTS,adelay={ms}:all=1[al{j}_{m}]")
+            labs.append(f"[al{j}_{m}]")
+        fc.append(f"[ab{j}]" + "".join(labs) + f"amix=inputs={1 + len(labs)}:normalize=0:duration=first:dropout_transition=0[ao{j}]")
+        amap += ["-map", f"[ao{j}]"]
+    stem, ext = os.path.splitext(src_out)
+    tmp = stem + ".layering" + ext
+    enc, vf = media.split_vf(enc)
+    if vf:
+        fc.append(f"{vout}{vf}[vfo]"); vout = "[vfo]"
+    cmd = [_ff(), "-y", "-loglevel", "error", "-i", src_out, "-i", src_out, "-filter_complex", ";".join(fc), "-map", vout, *amap,
+           *enc, *_acodecs(auds), *(["-r", ofr] if ext.lower() == ".mxf" else []), *media.mux_args(info, tmp), tmp]
+    r = run_prog(cmd, main["dur"], job, "위 트랙(겹친 조각) 반영 중")
+    if r.returncode != 0:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise RuntimeError("위 트랙 반영 실패: " + r.stderr.decode("utf-8", "ignore")[-400:])
+    os.replace(tmp, src_out)
+    return K
