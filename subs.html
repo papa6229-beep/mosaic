@@ -164,7 +164,7 @@
       <button id="bPlay" title="재생/멈춤 (Ctrl+Space, 글 쓰는 중이 아닐 땐 Space)" style="min-width:70px">▶ 재생</button>
       <button id="bFwd" title="1초 앞으로 (Shift+→)">1초 ⏩</button>
       <select id="speed"><option value="0.5">0.5배</option><option value="0.75">0.75배</option><option value="1" selected>1배</option><option value="1.5">1.5배</option><option value="2">2배</option></select>
-      <span class="tc"><b id="tc">0:00:00.0</b></span>
+      <span class="tc"><b id="tc">0:00:00.0</b></span><span id="tmNote" class="muted" style="margin-left:6px;font-size:12px;color:#86efac" title="컷 편집으로 뺀 구간은 막대에서 빠지고, 시간도 완성본(수정본) 기준이에요 — 받는 SRT와 같은 시간"></span>
     </div>
     <div class="tlbar"><span>소리·자막</span><button id="zOut" title="더 넓게 보기 (- 키)">－</button><button id="zIn" title="더 자세히 보기 (+ 키)">＋</button><span id="zSpan"></span>
       <span style="flex:1"></span><span class="gapc" id="tinyN" style="color:#f87171"></span><button id="bTiny" title="앞 줄과 살짝(0.5초 안) 떨어진 다음 자막으로 — 연달아 붙어야 하는 줄이 떨어졌는지 확인">다음 떨어진 곳 ▶</button><span class="gapc" id="gapN"></span><button id="bGap" title="소리는 있는데 자막이 없는 다음 곳으로 (G)">다음 빈 곳 ▶ (G)</button><button id="bChkP" title="'확인 필요' 표시가 붙은 이전 줄로 (Z) — 앞뒤 문맥 맞출 때">◀ 이전 확인 필요 (Z)</button><button id="bChk" title="'확인 필요' 표시가 붙은 다음 줄로 (C)">다음 확인 필요 ▶ (C)</button>
@@ -274,6 +274,7 @@ const CCMSG = { unsure: "클로드가 뜻이 확실하지 않아 짐작으로 �
 fetch("/ban-words").then(r => r.json()).then(d => { BAN = d.words || []; if (L.length) render(); }).catch(() => {});
 let sel = -1, nowIdx = -1, showKo = true, saveT = null, hist = [];
 let MK = [], mkSel = -1;   // 의견 [{id, t, tc, memo, by}] — 블러 검수 화면과 같은 목록 (notes.json → 작업 파일로 주고받음). 아래 NOTES 가 채움
+let TM = null, TMS = null, TMG = [];                // TM: [원본 시작, 원본 끝, 완성본 시작] (완성본 순서), TMS: 원본 순서, TMG: 끼워 넣은 영상 자리 [완성본 시작, 끝]
 let VIEWA = null, viewIn = false;   // 마우스 휠로 옮긴 '보는 범위' 시작 (null = 진행바 따라감)
 let PAGEA = 0;                     // 진행바를 따라갈 때 보는 범위 시작 — 진행바가 오른쪽 끝에 닿으면 왼쪽 끝으로 넘김 (방송본부 12/17: 실시간으로 따라가면 작업이 어려움)
 
@@ -444,9 +445,9 @@ function rowHTML(l, i) {
   const over = i + 1 < L.length && L[i + 1].start < l.end - 0.01 ? `<span class="warn">다음 줄과 겹침</span>` : "";
   return `<div class="ln${i === sel ? " sel" : ""}${i === nowIdx ? " now" : ""}" data-i="${i}">
     <div class="top"><span class="no">${i + 1}</span>
-      <input class="t${bad}" data-k="start" value="${fmt(l.start, 2)}" title="시작 (직접 고쳐도 돼요)">
+      <input class="t${bad}" data-k="start" value="${fmt(GS(l, "start"), 2)}" title="시작 (직접 고쳐도 돼요)">
       <button class="sm" data-a="s" title="시작을 지금 위치로 ([)">←지금</button>
-      ~ <input class="t${bad}" data-k="end" value="${fmt(l.end, 2)}" title="끝">
+      ~ <input class="t${bad}" data-k="end" value="${fmt(GS(l, "end"), 2)}" title="끝">
       <button class="sm" data-a="e" title="끝을 지금 위치로 (])">←지금</button>
       <span>${(l.end - l.start).toFixed(1)}초</span> ${over}
       <span style="margin-left:auto"></span>
@@ -533,8 +534,8 @@ $("list").addEventListener("focusout", () => { typingSnap = false; });
 $("list").addEventListener("change", e => {
   if (!e.target.classList.contains("t")) return;
   const i = +e.target.closest(".ln").dataset.i, t = parseT(e.target.value);
-  if (t == null) { e.target.value = fmt(L[i][e.target.dataset.k], 2); return msg("시간은 0:01:02.50 처럼 적어 주세요", "bad"); }
-  snap(); setTime(i, e.target.dataset.k, t);
+  if (t == null) { e.target.value = fmt(GS(L[i], e.target.dataset.k), 2); return msg("시간은 0:01:02.50 처럼 적어 주세요", "bad"); }
+  snap(); setTime(i, e.target.dataset.k, T(t));   // 적은 시각 = 완성본 시간 → 원본 시간으로
 });
 function setEdge(i, k, t) {          // [ ] 키: 고른 줄 시작·끝을 지금 위치로 — 겹치는 앞·뒤 줄은 지금 위치까지로 줄임, 통째로 덮인 줄은 지움 (1번 키 새 줄과 같은 방식, 방송본부 12/17)
   const l = L[i], t2 = Math.round(Math.max(0, t) * 100) / 100; let cut = 0; const gone = [];
@@ -567,8 +568,8 @@ function bxRow(b, j) {
   const sz = Math.round((bxStyle(b).size || 0.046) * SRC_H());
   return `<div class="ln${j === bsel ? " sel" : ""}" data-j="${j}">
     <div class="top"><span class="no">${j + 1}</span>
-      <input class="t" data-k="start" value="${fmt(b.start, 2)}" title="나오는 시각"><button class="sm" data-b="s" title="시작을 지금 위치로">←지금</button>
-      ~ <input class="t" data-k="end" value="${fmt(b.end, 2)}" title="사라지는 시각"><button class="sm" data-b="e" title="끝을 지금 위치로">←지금</button>
+      <input class="t" data-k="start" value="${fmt(G(b.start), 2)}" title="나오는 시각"><button class="sm" data-b="s" title="시작을 지금 위치로">←지금</button>
+      ~ <input class="t" data-k="end" value="${fmt(G(b.end), 2)}" title="사라지는 시각"><button class="sm" data-b="e" title="끝을 지금 위치로">←지금</button>
       <span style="margin-left:auto"></span>
       <span title="글자 크기 (영상 높이 기준 픽셀)">크기</span><button class="sm" data-b="z-">－</button><span style="min-width:26px;text-align:center">${sz}</span><button class="sm" data-b="z+">＋</button>
       <input type="color" data-b="col" value="${bxStyle(b).color}" title="글자 색" style="width:30px;height:24px;padding:0;border:0;background:none">
@@ -619,8 +620,8 @@ $("bxList").addEventListener("change", e => {
   if (e.target.dataset.b === "col") { snap(); return; }
   if (!e.target.classList.contains("t")) return;
   const j = +e.target.closest(".ln").dataset.j, t = parseT(e.target.value);
-  if (t == null) { e.target.value = fmt(BX[j][e.target.dataset.k], 2); return msg("시간은 0:01:02.50 처럼 적어 주세요", "bad"); }
-  snap(); setBT(j, e.target.dataset.k, t);
+  if (t == null) { e.target.value = fmt(G(BX[j][e.target.dataset.k]), 2); return msg("시간은 0:01:02.50 처럼 적어 주세요", "bad"); }
+  snap(); setBT(j, e.target.dataset.k, T(t));
 });
 function setBT(j, k, t) {
   const b = BX[j]; b[k] = Math.round(Math.max(0, t) * 100) / 100;
@@ -801,7 +802,7 @@ function showCap() {
 }
 function tick() {
   if (VIEWA != null && !V.paused) {                   // 휠로 옮겨 본 범위 안으로 진행바가 들어왔다가 오른쪽으로 나가면 다시 진행바를 따라감
-    const t = V.currentTime, inside = t >= VIEWA && t <= VIEWA + SPAN;
+    const t = G(V.currentTime), inside = t >= VIEWA && t <= VIEWA + SPAN;
     if (!inside && viewIn) VIEWA = null;
     viewIn = inside;
   }
@@ -809,7 +810,7 @@ function tick() {
     const t = V.currentTime, c = CUTS.find(c => t >= c[0] && t < c[1] - 0.02);
     if (c) V.currentTime = c[1];
   }
-  $("tc").textContent = fmt(V.currentTime); showCap(); drawTL();
+  $("tc").textContent = fmt(G(V.currentTime)); showCap(); drawTL();
 }
 function loop() { tick(); if (!V.paused) requestAnimationFrame(loop); }
 V.addEventListener("play", () => { $("bPlay").textContent = "⏸ 멈춤"; loop(); });
@@ -825,12 +826,32 @@ $("bUndo").onclick = undo;
 // ---------- 아래 막대 (자막 위치 한눈에) ----------
 // ---------- 소리·자막 타임라인 ----------
 let WV = null, SPAN = 20, GAPS = [], gapKey = "", CUTS = [];
+// 완성본 시간 (방송본부 12/28: 자막 화면에서 컷으로 뺀 구간이 안 보이게) — 막대·시간 표시는 완성본 시간, 자막 자료는 원본 시간 그대로
+function G(s) { if (!TM) return s; for (const [a, b, o] of TMS) { if (s < a) return o; if (s < b) return o + (s - a); } const m = TMS[TMS.length - 1]; return m[2] + (m[1] - m[0]); }
+function T(g) { if (!TM) return g; for (const [a, b, o] of TM) { if (g < o) return a; if (g < o + (b - a)) return a + (g - o); } const m = TM[TM.length - 1]; return Math.max(m[0], m[1] - 0.001); }
+function SP(s0, s1) {             // 자막 한 줄 → 완성본의 [시작, 끝] (받는 SRT와 같은 계산: 남는 첫 조각) · 다 빠지면 null
+  if (!TM) return [s0, s1];
+  for (const [a, b, o] of TMS) { const lo = Math.max(s0, a), hi = Math.min(s1, b); if (hi > lo + 0.05) return [o + (lo - a), o + (hi - a)]; }
+  return null;
+}
+function GS(l, k) { const p = SP(l.start, l.end); return p ? p[k === "end" ? 1 : 0] : G(l[k]); }
+function GD() { return TM ? TM.total : (V.duration || (L.length ? L[L.length - 1].end : 1)); }
+function loadTM() {
+  return fetch(`/review/${JID}/timemap`).then(r => r.json()).then(d => {
+    if (!d.marks || !d.marks.length) { TM = null; TMS = null; TMG = []; }
+    else { TM = d.marks; TM.total = d.total; TMS = d.marks.slice().sort((p, q) => p[0] - q[0]);
+      TMG = []; let e = 0; for (const [a, b, o] of TM) { if (o > e + 0.01) TMG.push([e, o]); e = Math.max(e, o + (b - a)); } if (d.total > e + 0.01) TMG.push([e, d.total]); }
+    const el = $("tmNote"); if (el) el.textContent = TM ? "완성본 시간 (컷 편집 반영)" : "";
+    render(); drawTL();
+  }).catch(() => {});
+}
+
 fetch(`/review/${JID}/wave`).then(r => r.json()).then(d => { if (d.v) { WV = d; drawTL(); } }).catch(() => {});
 let TINY = [], tinyKey = "";
 function countTiny() {                 // 살짝 떨어진 줄 (0.5초 안의 틈) 개수 — 위쪽 표시 옆에 같이 보여 줌
   const ord = L.filter(l => !l.del).slice().sort((p, q) => p.start - q.start);
   TINY = [];
-  for (let k = 1; k < ord.length; k++) { const g = ord[k].start - ord[k - 1].end; if (g > 0.004 && g < 0.5) TINY.push([ord[k - 1].end, ord[k].start]); }
+  for (let k = 1; k < ord.length; k++) { const g = GS(ord[k], "start") - GS(ord[k - 1], "end"); if (g > 0.004 && g < 0.5) TINY.push([ord[k - 1].end, ord[k].start]); }   // 완성본 시간으로 (뺀 구간을 사이에 둔 줄은 붙어 보이는 그대로)
   const el = $("tinyN"); if (el) el.textContent = TINY.length ? `떨어진 곳 ${TINY.length}군데` : "";
 }
 function calcGaps() {        // 소리는 있는데 자막이 없는 곳 (0.4초 이상)
@@ -858,10 +879,10 @@ function drawTL() {
   const c = $("tlc"), w = c.clientWidth, h = c.clientHeight, dpr = devicePixelRatio || 1;
   if (c.width !== w * dpr || c.height !== h * dpr) { c.width = w * dpr; c.height = h * dpr; }
   const x = c.getContext("2d"); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, w, h);
-  const D = V.duration || (L.length ? L[L.length - 1].end : 1);
+  const D = GD();
   calcGaps();
   const OV = 26, top = OV + 4;
-  const t = V.currentTime, span = V.duration ? Math.min(SPAN, Math.max(2, D)) : SPAN, a = viewStart(t, D), sx = s => (s - a) / span * w;
+  const t = G(V.currentTime), span = V.duration ? Math.min(SPAN, Math.max(2, D)) : SPAN, a = viewStart(t, D), sx = s => (G(s) - a) / span * w, gx = g => (g - a) / span * w;   // sx: 원본 시각 → 화면, gx: 완성본 시각 → 화면
   // 맨 위 얇은 줄: 영상 전체에서 지금 어디쯤인지 (보기만, 누르지 않음)
   x.fillStyle = "#3a3633"; x.fillRect(0, 0, w, 3);
   x.fillStyle = "rgba(245,158,11,.55)"; x.fillRect(a / D * w, 0, Math.max(2, span / D * w), 3);
@@ -871,15 +892,15 @@ function drawTL() {
   const steps = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800];
   const step = steps.find(v => v / span * w >= 70) || 3600, sub = step / 5;
   x.fillStyle = "#57534e";
-  for (let s2 = Math.ceil(a / sub) * sub; s2 < a + span; s2 += sub) x.fillRect(sx(s2), OV - 5, 1, 5);
+  for (let s2 = Math.ceil(a / sub) * sub; s2 < a + span; s2 += sub) x.fillRect(gx(s2), OV - 5, 1, 5);
   x.fillStyle = "#a8a29e"; x.font = "12px sans-serif";
   for (let s2 = Math.ceil(a / step) * step; s2 < a + span; s2 += step) {
-    x.fillRect(sx(s2), OV - 10, 1, 10);
-    x.fillText(step < 1 ? fmt(s2) : fmt(s2).replace(/\.\d$/, ""), sx(s2) + 3, 17);
+    x.fillRect(gx(s2), OV - 10, 1, 10);
+    x.fillText(step < 1 ? fmt(s2) : fmt(s2).replace(/\.\d$/, ""), gx(s2) + 3, 17);
   }
   // 마커 (초록 깃발)
   MK.forEach((m, i) => {
-    if (m.t == null || m.t < a || m.t > a + span) return;
+    if (m.t == null || G(m.t) < a || G(m.t) > a + span) return;
     const mx = sx(m.t);
     x.fillStyle = i === mkSel ? "#86efac" : "#22c55e";
     x.beginPath(); x.moveTo(mx - 6, 4); x.lineTo(mx + 6, 4); x.lineTo(mx, 13); x.closePath(); x.fill();
@@ -890,7 +911,9 @@ function drawTL() {
   if (WV) {                    // 블러 편집과 같은 모양: 실제 소리 크기(0.01초 단위 최댓값, dB)를 아래 기준선에서 위로
     const base = h - 2, HH = H2 - 6;
     for (let px = 0; px < w; px++) {
-      const s0 = a + px / w * span, s1 = a + (px + 1) / w * span;
+      const g0 = a + px / w * span, g1 = a + (px + 1) / w * span;
+      if (TMG.some(q => g0 >= q[0] && g1 <= q[1])) continue;        // 끼워 넣은 영상 자리 (이 화면엔 소리 없음)
+      const s0 = T(g0), s1 = Math.max(s0, T(g1));
       let v = 0;
       if (WV.pk) { const i0 = Math.floor(s0 / WV.phop), i1 = Math.max(i0, Math.floor(s1 / WV.phop)); for (let i = i0; i <= i1 && i < WV.pk.length; i++) if (WV.pk[i] > v) v = WV.pk[i]; }
       else { const i0 = Math.floor(s0 / WV.hop), i1 = Math.max(i0, Math.floor(s1 / WV.hop)); for (let i = i0; i <= i1 && i < WV.v.length; i++) if (WV.v[i] > v) v = WV.v[i]; }
@@ -900,51 +923,49 @@ function drawTL() {
     }
     x.fillStyle = "rgba(255,255,255,.18)"; x.fillRect(0, base, w, 1);   // 기준선
   }
-  GAPS.forEach(g => { if (g[1] < a || g[0] > a + span) return; x.fillStyle = "rgba(239,68,68,.28)"; x.fillRect(sx(g[0]), top, sx(g[1]) - sx(g[0]), H2); });
-  // 컷 편집으로 뺀 구간: 어둡게 + 빗금 + '컷' (재생할 때 건너뜀)
-  CUTS.forEach(([c0, c1]) => {
-    if (c1 < a || c0 > a + span) return;
-    const x0 = Math.max(0, sx(c0)), x1 = Math.min(w, sx(c1));
-    x.fillStyle = "rgba(10,9,8,.72)"; x.fillRect(x0, 4, x1 - x0, h - 4);
-    x.save(); x.beginPath(); x.rect(x0, top, x1 - x0, H2); x.clip(); x.strokeStyle = "rgba(239,68,68,.35)"; x.lineWidth = 1;
-    for (let k = x0 - H2; k < x1; k += 10) { x.beginPath(); x.moveTo(k, h); x.lineTo(k + H2, top); x.stroke(); }
-    x.restore();
-    x.fillStyle = "#f87171"; x.font = "bold 12px sans-serif"; if (x1 - x0 > 30) x.fillText("컷", x0 + 4, top + 50);
-  });
+  GAPS.forEach(g => { if (G(g[1]) < a || G(g[0]) > a + span) return; x.fillStyle = "rgba(239,68,68,.28)"; x.fillRect(sx(g[0]), top, sx(g[1]) - sx(g[0]), H2); });
+  // 컷 편집으로 뺀 구간은 막대에서 아예 빠짐 (완성본처럼 이어 붙여 보임) — 붙은 자리에 가는 빨간 줄 '✂' (방송본부 12/28)
+  if (TM) {
+    for (let k = 1; k < TMS.length; k++) { if (TMS[k][0] - TMS[k - 1][1] < 0.02) continue; const g = TMS[k][2]; if (g < a || g > a + span) continue;
+      x.fillStyle = "rgba(248,113,113,.9)"; x.fillRect(gx(g) - 1, top, 2, H2); x.font = "bold 11px sans-serif"; x.fillText("✂", gx(g) + 3, h - 14); }
+    if (TMS[0][0] > 0.02 && a <= 0.5) { x.fillStyle = "rgba(248,113,113,.9)"; x.fillRect(gx(0), top, 2, H2); }
+    TMG.forEach(([g0, g1]) => { if (g1 < a || g0 > a + span) return; const x0 = Math.max(0, gx(g0)), x1 = Math.min(w, gx(g1));   // 끼워 넣은 영상 자리
+      x.fillStyle = "rgba(34,197,94,.16)"; x.fillRect(x0, top, x1 - x0, H2); x.fillStyle = "#86efac"; x.font = "bold 12px sans-serif"; if (x1 - x0 > 60) x.fillText("끼워 넣은 영상", x0 + 4, top + 50); });
+  }
   // 자막 칸
   const ord = L.map((l, i) => i).filter(i => !L[i].del).sort((p, q) => L[p].start - L[q].start);
   L.forEach((l, i) => {
-    if (l.end < a || l.start > a + span) return;
-    const y = top + 4, hh = 30;
-    x.fillStyle = i === sel ? "rgba(3,105,161,.92)" : "rgba(68,64,60,.88)"; x.fillRect(sx(l.start), y, Math.max(2, sx(l.end) - sx(l.start)), hh);
-    x.strokeStyle = "rgba(250,250,249,.55)"; x.lineWidth = 1; x.strokeRect(Math.round(sx(l.start)) + 0.5, y + 0.5, Math.max(1, Math.round(sx(l.end) - sx(l.start)) - 1), hh - 1);   // 칸마다 테두리 — 붙은 줄도 경계가 보이게 (방송본부 12/24)
-    if (i === sel) { x.fillStyle = "#7dd3fc"; x.fillRect(sx(l.start), y, 4, hh); x.fillRect(sx(l.end) - 4, y, 4, hh); }   // 양 끝 손잡이 (끌어서 시작·끝 조절)
-    x.fillStyle = "#fafaf9"; x.font = "14px sans-serif"; x.save(); x.beginPath(); x.rect(sx(l.start), y, sx(l.end) - sx(l.start), hh); x.clip();
-    x.fillText((l.ko || l.src || "").replace(/\n/g, " "), sx(l.start) + 4, y + 20); x.restore();
+    const p = SP(l.start, l.end); if (!p || p[1] < a || p[0] > a + span) return;   // 뺀 구간 안의 줄은 안 보임
+    const y = top + 4, hh = 30, X0 = gx(p[0]), X1 = gx(p[1]);
+    x.fillStyle = i === sel ? "rgba(3,105,161,.92)" : "rgba(68,64,60,.88)"; x.fillRect(X0, y, Math.max(2, X1 - X0), hh);
+    x.strokeStyle = "rgba(250,250,249,.55)"; x.lineWidth = 1; x.strokeRect(Math.round(X0) + 0.5, y + 0.5, Math.max(1, Math.round(X1 - X0) - 1), hh - 1);   // 칸마다 테두리 — 붙은 줄도 경계가 보이게 (방송본부 12/24)
+    if (i === sel) { x.fillStyle = "#7dd3fc"; x.fillRect(X0, y, 4, hh); x.fillRect(X1 - 4, y, 4, hh); }   // 양 끝 손잡이 (끌어서 시작·끝 조절)
+    x.fillStyle = "#fafaf9"; x.font = "14px sans-serif"; x.save(); x.beginPath(); x.rect(X0, y, X1 - X0, hh); x.clip();
+    x.fillText((l.ko || l.src || "").replace(/\n/g, " "), X0 + 4, y + 20); x.restore();
   });
   // 살짝 떨어진 자막 (1프레임 ~ 0.5초 틈): 붉은 표시 — 연달아 붙어야 하는 줄이 고치다 떨어진 곳 (방송본부 12/24)
   for (let k = 1; k < ord.length; k++) {
-    const p0 = L[ord[k - 1]], p1 = L[ord[k]], g0 = p0.end, g1 = p1.start;
+    const p0 = L[ord[k - 1]], p1 = L[ord[k]], g0 = GS(p0, "end"), g1 = GS(p1, "start");
     if (g1 - g0 > 0.004 && g1 - g0 < 0.5 && g1 >= a && g0 <= a + span) {
-      const y = top + 4, gx = sx(g0), gw = Math.max(4, sx(g1) - gx);
-      x.fillStyle = "#ef4444"; x.fillRect(gx - (gw === 4 ? 2 - (sx(g1) - gx) / 2 : 0), y - 3, gw, 36);
-      x.beginPath(); x.moveTo(gx - 5, y - 9); x.lineTo(gx + 5 + (sx(g1) - gx), y - 9); x.lineTo(gx + (sx(g1) - gx) / 2, y - 2); x.closePath(); x.fill();
+      const y = top + 4, qx = gx(g0), gw = Math.max(4, gx(g1) - qx);
+      x.fillStyle = "#ef4444"; x.fillRect(qx - (gw === 4 ? 2 - (gx(g1) - qx) / 2 : 0), y - 3, gw, 36);
+      x.beginPath(); x.moveTo(qx - 5, y - 9); x.lineTo(qx + 5 + (gx(g1) - qx), y - 9); x.lineTo(qx + (gx(g1) - qx) / 2, y - 2); x.closePath(); x.fill();
     }
   }
   BX.forEach((b, j) => {                               // 글 상자 (노란 줄, 맨 아래)
-    if (b.end < a || b.start > a + span) return;
+    if (G(b.end) < a || G(b.start) > a + span) return;
     x.fillStyle = j === bsel ? "#fde047" : "rgba(250,204,21,.6)"; x.fillRect(sx(b.start), h - 9, Math.max(2, sx(b.end) - sx(b.start)), 6);
   });
   // 진행바 (자막을 붙였으면 굵게)
   const snapped = TLD && TLD.snap;
-  x.fillStyle = snapped ? "#fde047" : "#f59e0b"; x.fillRect(sx(t) - (snapped ? 1.5 : 1), 4, snapped ? 3 : 2, h - 4);
-  x.beginPath(); x.moveTo(sx(t) - 6, 4); x.lineTo(sx(t) + 6, 4); x.lineTo(sx(t), 12); x.closePath(); x.fill();
+  x.fillStyle = snapped ? "#fde047" : "#f59e0b"; x.fillRect(gx(t) - (snapped ? 1.5 : 1), 4, snapped ? 3 : 2, h - 4);
+  x.beginPath(); x.moveTo(gx(t) - 6, 4); x.lineTo(gx(t) + 6, 4); x.lineTo(gx(t), 12); x.closePath(); x.fill();
   $("zSpan").textContent = span >= D - 0.01 ? "영상 전체 보기" : `${span < 60 ? Math.round(span * 10) / 10 + "초" : Math.floor(span / 60) + "분" + (Math.round(span % 60) ? " " + Math.round(span % 60) + "초" : "")} 보기`;
   c._map = { a, span, D, w, OV, top };
 }
 function zoom(f) {
-  const D = V.duration || 0, ns = Math.max(2, Math.min(Math.max(D, 5), Math.round(SPAN * f * 10) / 10));
-  const t = V.currentTime, a = viewStart(t, D || 1), sp = Math.min(SPAN, D || SPAN);
+  const D = V.duration ? GD() : 0, ns = Math.max(2, Math.min(Math.max(D, 5), Math.round(SPAN * f * 10) / 10));
+  const t = G(V.currentTime), a = viewStart(t, D || 1), sp = Math.min(SPAN, D || SPAN);
   const r = Math.max(0, Math.min(1, (t - a) / sp));         // 진행바가 화면에서 있는 자리 (0=왼쪽 끝, 1=오른쪽 끝)
   const na = Math.max(0, Math.min(t - r * ns, Math.max(0, D - ns)));
   if (VIEWA != null && (t < a || t > a + sp)) VIEWA = VIEWA + SPAN / 2 - ns / 2;   // 진행바가 안 보이는 곳을 보던 중이면 그 가운데 기준
@@ -953,7 +974,7 @@ function zoom(f) {
 }
 let SPAN0 = null;   // \ 키: 영상 전체 보기 ↔ 보던 크기로 돌아가기
 function zoomFit() {
-  const D = V.duration || 0; if (!D) return;
+  const D = V.duration ? GD() : 0; if (!D) return;
   if (SPAN >= D - 0.01 && SPAN0 != null) { SPAN = SPAN0; SPAN0 = null; }
   else { SPAN0 = SPAN; SPAN = Math.max(5, Math.round(D * 10) / 10); }
   VIEWA = null; drawTL();
@@ -967,7 +988,7 @@ $("tlc").addEventListener("wheel", e => {
   const unit = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 300 : 1;
   const mv = Math.max(-3, Math.min(3, d * unit / 100)) * SPAN * 0.15;
   VIEWA = Math.max(0, Math.min(Math.max(0, m.D - SPAN), (VIEWA != null ? VIEWA : m.a) + mv));
-  const t = V.currentTime; viewIn = t >= VIEWA && t <= VIEWA + SPAN;
+  const t = G(V.currentTime); viewIn = t >= VIEWA && t <= VIEWA + SPAN;
   drawTL();
 }, { passive: false });
 function nextGap() {
@@ -1049,7 +1070,7 @@ const TL_EDGE = 7, MIN_DUR = 0.2, SNAP_PX = 9;
 function tlHit(e) {                  // 마우스 위치 → { t: 시각, area: "ov"/"main", sub: 자막 번호, part: "start"/"end"/"move", mk: 마커 번호 }
   const m = $("tlc")._map; if (!m) return null;
   const r = $("tlc").getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
-  const t = m.a + px / m.w * m.span, sx = s => (s - m.a) / m.span * m.w;
+  const t = T(m.a + px / m.w * m.span), sx = s => (G(s) - m.a) / m.span * m.w;   // 화면 → 완성본 시각 → 원본 시각
   if (py < m.OV) {
     let mk = null;
     if (py <= 16) MK.forEach((k, i) => { if (k.t != null && Math.abs(sx(k.t) - px) <= 7 && (mk == null || Math.abs(sx(k.t) - px) < Math.abs(sx(MK[mk].t) - px))) mk = i; });
@@ -1058,7 +1079,8 @@ function tlHit(e) {                  // 마우스 위치 → { t: 시각, area: 
   let hit = null;
   if (py >= m.top + 2 && py <= m.top + 38)
     L.forEach((l, i) => {
-      const x0 = sx(l.start), x1 = sx(l.end);
+      const p = SP(l.start, l.end); if (!p) return;
+      const x0 = (p[0] - m.a) / m.span * m.w, x1 = (p[1] - m.a) / m.span * m.w;
       if (px < x0 - TL_EDGE || px > x1 + TL_EDGE) return;
       const part = Math.abs(px - x0) <= TL_EDGE ? "start" : Math.abs(px - x1) <= TL_EDGE ? "end" : px > x0 && px < x1 ? "move" : null;
       if (part && (!hit || i === sel)) hit = { sub: i, part };
@@ -1103,7 +1125,7 @@ window.addEventListener("mousemove", e => {
   if (TLD.kind === "scrub") {
     TLD.lx = e.clientX;
     if (!TLD.moved) { if (Math.abs(e.clientX - TLD.x0) < 4) return; TLD.moved = true; V.pause(); }   // 실제로 끌기 시작해야 따라감
-    seekSoon(TLD.a + Math.max(0, Math.min(m.w, px)) / m.w * m.span); edgeRun(); return;
+    seekSoon(T(TLD.a + Math.max(0, Math.min(m.w, px)) / m.w * m.span)); edgeRun(); return;
   }
   const d = (e.clientX - TLD.x0) / m.w * m.span;
   if (!TLD.moved) { if (Math.abs(e.clientX - TLD.x0) < 3) return; TLD.moved = true; snap(); V.pause(); }
@@ -1111,20 +1133,20 @@ window.addEventListener("mousemove", e => {
   const r2 = v => Math.round(v * 100) / 100, P = V.currentTime, th = SNAP_PX / m.w * m.span;
   let sn = false;
   if (TLD.part === "start") {
-    let v = TLD.s0 + d; if (Math.abs(v - P) <= th) { v = P; sn = true; }
+    let v = T(G(TLD.s0) + d); if (Math.abs(G(v) - G(P)) <= th) { v = P; sn = true; }
     l.start = r2(Math.min(TLD.e0 - MIN_DUR, Math.max(lo, v)));
   } else if (TLD.part === "end") {
-    let v = TLD.e0 + d; if (Math.abs(v - P) <= th) { v = P; sn = true; }
+    let v = T(G(TLD.e0) + d); if (Math.abs(G(v) - G(P)) <= th) { v = P; sn = true; }
     l.end = r2(Math.max(TLD.s0 + MIN_DUR, Math.min(hi, v)));
   } else {
-    const len = TLD.e0 - TLD.s0; let ns = TLD.s0 + d;
-    if (Math.abs(ns - P) <= th) { ns = P; sn = true; } else if (Math.abs(ns + len - P) <= th) { ns = P - len; sn = true; }
+    const len = TLD.e0 - TLD.s0; let ns = T(G(TLD.s0) + d);
+    if (Math.abs(G(ns) - G(P)) <= th) { ns = P; sn = true; } else if (Math.abs(G(ns + len) - G(P)) <= th) { ns = P - len; sn = true; }
     ns = Math.min(hi - len, Math.max(lo, ns)); l.start = r2(ns); l.end = r2(ns + len);
   }
   TLD.snap = sn && (Math.abs(l.start - P) < 0.006 || Math.abs(l.end - P) < 0.006);   // 앞뒤 자막에 막혀 못 붙었으면 '붙음' 아님
   sn = TLD.snap;
   $("tlc").style.cursor = TLD.part === "move" ? "grabbing" : "ew-resize";
-  msg(`${TLD.i + 1}번 줄 ${fmt(l.start, 2)} ~ ${fmt(l.end, 2)} (${(l.end - l.start).toFixed(2)}초)${sn ? " · 진행바에 붙음" : ""}`);
+  msg(`${TLD.i + 1}번 줄 ${fmt(GS(l, "start"), 2)} ~ ${fmt(GS(l, "end"), 2)} (${(l.end - l.start).toFixed(2)}초)${sn ? " · 진행바에 붙음" : ""}`);
   drawTL(); showCap();
 });
 // 진행바를 끌다가 왼쪽·오른쪽 끝에 닿으면 소리·자막 막대가 그쪽으로 계속 넘어감 (끝을 많이 넘길수록 빠르게) — 방송본부 12/17
@@ -1134,13 +1156,13 @@ function edgeRun() { if (!edgeRAF) edgeRAF = requestAnimationFrame(edgeStep); }
 function edgeStep() {
   edgeRAF = 0;
   if (!TLD || TLD.kind !== "scrub" || !TLD.moved || TLD.lx == null) return;
-  const m = $("tlc")._map, D = V.duration || 0; if (!m || !D) return;
+  const m = $("tlc")._map, D = V.duration ? GD() : 0; if (!m || !D) return;
   const px = TLD.lx - $("tlc").getBoundingClientRect().left;
   const over = px < TL_SCR ? px - TL_SCR : px > m.w - TL_SCR ? px - (m.w - TL_SCR) : 0;
   if (!over) return;
   const sp = Math.min(SPAN, D), mx = Math.max(0, D - sp);
   const na = Math.max(0, Math.min(mx, TLD.a + Math.sign(over) * Math.min(1, Math.abs(over) / 60) * sp * 0.025));
-  if (na !== TLD.a) { TLD.a = na; seekSoon(na + Math.max(0, Math.min(m.w, px)) / m.w * sp); drawTL(); }
+  if (na !== TLD.a) { TLD.a = na; seekSoon(T(na + Math.max(0, Math.min(m.w, px)) / m.w * sp)); drawTL(); }
   edgeRun();
 }
 window.addEventListener("mouseup", () => {
@@ -1150,7 +1172,7 @@ window.addEventListener("mouseup", () => {
     if (d.moved) { render(); setSel(d.i, false); save(); }
     // 끌지 않고 누르기만 하면 고르기만 (영상 위치는 그대로)
   } else if (d.moved) {                                  // 진행바를 끌어 놓으면 소리·자막 막대도 그 자리로 (진행바가 왼쪽 끝 — 재생하며 넘어갈 때와 같은 자리) — 방송본부 12/21
-    const D = V.duration || 0, sp = Math.min(SPAN, D), t = seekTo != null ? seekTo : V.currentTime;
+    const D = V.duration ? GD() : 0, sp = Math.min(SPAN, D), t = G(seekTo != null ? seekTo : V.currentTime);
     VIEWA = null; viewIn = false; PAGEA = Math.max(0, Math.min(t - sp * 0.02, Math.max(0, D - sp)));
   }
   drawTL();
@@ -1467,7 +1489,7 @@ fetch(`/review/${JID}/data`).then(r => r.json()).then(d => {           // 컷 �
   const rs = ((d.edits || {}).cut || {}).cuts || [], n = d.meta.n || 1e12, nm = [];
   rs.map(([a, b]) => [Math.max(0, Math.round(Math.min(a, b))), Math.min(n - 1, Math.round(Math.max(a, b)))]).filter(c => c[1] >= c[0])
     .sort((p, q) => p[0] - q[0]).forEach(c => { if (nm.length && c[0] <= nm[nm.length - 1][1] + 1) nm[nm.length - 1][1] = Math.max(nm[nm.length - 1][1], c[1]); else nm.push(c); });
-  CUTS = nm.map(([a, b]) => [a / fps, (b + 1) / fps]); drawTL();
+  CUTS = nm.map(([a, b]) => [a / fps, (b + 1) / fps]); drawTL(); loadTM();
 });
 fetch(`/review/${JID}/data`).then(r => r.json()).then(d => { SRC_H0 = +d.meta.H || 0; fillStyle(); $("name").textContent = d.meta.name; if (d.meta.mode === "subs") $("toBlur").style.display = "none"; document.title = "자막 편집 — " + d.meta.name; });
 const waitVideo = () => fetch(`/review/${JID}/video-status`).then(r => r.json()).then(s => {

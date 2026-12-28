@@ -312,6 +312,8 @@ def time_map(cut, n, fps, D, ofr):
         return None
     f.span = span
     f.inv = inv
+    f.marks = marks
+    f.total = t
     return f
 
 

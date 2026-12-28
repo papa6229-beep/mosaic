@@ -3349,6 +3349,24 @@ def profile_learn(pid):
         return jsonify(error=str(e)[:200]), 400
 
 
+@app.get("/review/<jid>/timemap")
+def review_timemap(jid):
+    """자막 화면용: 원본 시각 ↔ 완성본(컷 편집 반영) 시각 — [원본 시작초, 원본 끝초, 완성본 시작초] 조각들 + 완성본 길이 (방송본부 12/28: 자막 화면에서 뺀 구간이 안 보이게)"""
+    d = _jdir(jid)
+    if not d:
+        return jsonify(error="없는 작업"), 404
+    import cutedit
+    r = json.load(open(os.path.join(d, "review.json"), encoding="utf-8"))
+    ep = os.path.join(d, "edits.json")
+    cut = (json.load(open(ep, encoding="utf-8")).get("cut") or {}) if os.path.exists(ep) else {}
+    if not cutedit.has_cut(cut, r["n"]):
+        return jsonify(marks=None)
+    fs = media._fps_str(r["fps"])
+    D = out_step(r["fps"])
+    mp = cutedit.time_map(cut, r["n"], fs, D, _out_fr(fs, D))
+    return jsonify(marks=[[round(a, 6), round(b, 6), round(o, 6)] for a, b, o in mp.marks], total=round(mp.total, 6))
+
+
 @app.get("/review/<jid>/subs.srt")
 def review_subs_srt(jid):
     d = _jdir(jid)
