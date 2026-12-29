@@ -2491,7 +2491,9 @@ function updSide() {
   const nk = (ed.keys || []).length, onKey = (ed.keys || []).some(k => k.f === cur);
   $("keyInfo").textContent = nk ? `움직임 키 ${nk}개${onKey ? " · 지금 프레임에 있음 ◆" : ""}` : "움직임 키 없음 (옮기거나 크기를 바꾸면 이 프레임에 찍혀요)";
   { const ak = sel != null ? aiKeys(sel).length : 0; if (ak) $("keyInfo").textContent += ` · AI 키 ${ak}개 (회색 ◆ — 누르면 그 프레임으로)`; }
-  $("bKeyDel").disabled = !onKey; $("bKeyAll").disabled = !nk;
+  const onAi = !isA && !onKey && aiKeys(sel).includes(cur);
+  $("bKeyDel").disabled = !onKey && !onAi; $("bKeyAll").disabled = !nk;
+  if (onAi) $("keyInfo").textContent += " · 지금 프레임에 AI 키 ◆ (◆ 지우기로 지울 수 있어요)";
   nv("nScale", (o.scale ?? 1) * 100); nv("nRot", (o.rot || 0) * 180 / Math.PI);
   const nl = (ed.lkeys || []).length, onL = (ed.lkeys || []).some(k => k.f === cur), L = lookAt(ed, cur);
   $("sumRange").textContent = `${fmt(a)} ~ ${fmt(b)}`; $("sumMv").textContent = nk ? `키 ${nk}개` : "키 없음"; $("sumLk").textContent = nl ? `키 ${nl}개` : `${Math.round(L.op)}% · 키 없음`;
@@ -2580,7 +2582,7 @@ $("bLKeyAll").onclick = () => { if (sel == null) return; const ed = edOf(sel); i
 function delKeysHere() {           // K: 지금 프레임의 움직임 키 ◆ + 농도 키 ◇ 모두 지우기
   if (sel == null) return; const ed = edOf(sel);
   const a = (ed.keys || []).some(k => k.f === cur), b = (ed.lkeys || []).some(k => k.f === cur);
-  if (!a && !b) { msg("지금 프레임엔 키가 없어요", "bad"); return; }
+  if (!a && !b) { snapshot(); if (delAiKey(sel, cur)) { changed(); msg("AI 키 ◆를 지웠어요 — 앞뒤 키 사이로 이어져요 (Ctrl+Z 되돌리기)", "ok"); } else { unsnap(); msg("지금 프레임엔 키가 없어요", "bad"); } return; }
   snapshot();
   if (a) ed.keys = ed.keys.filter(k => k.f !== cur);
   if (b) { const L = lookAt(ed, cur); ed.lkeys = ed.lkeys.filter(k => k.f !== cur); if (!ed.lkeys.length) { delete ed.lkeys; Object.assign(ed, L); } }
@@ -2622,6 +2624,14 @@ function aiKeys(id) {                 // AI가 만든 블러의 움직임을 키
   if (c && c.key === key) return c.fs;
   const ad = blurAsAdded(id, a, b), fs = ad ? ad.keys.map(k => k.f) : [];
   AIK.set(id, { key, fs }); return fs;
+}
+function delAiKey(id, f) {            // AI 블러의 회색 ◆ 키 지우기 (방송본부 12/29) — 그 블러를 같은 움직임의 '직접 고친 블러'로 바꾼 뒤 그 키만 뺌
+  if (id == null || String(id).startsWith("a") || !aiKeys(id).includes(f)) return false;
+  const [a, b] = segRange(id), ad = blurAsAdded(id, a, b); if (!ad) return false;
+  const old = segEd(id) || {}; if (old.lab) ad.lab = old.lab;
+  ad.keys = ad.keys.filter(k => k.f !== f);
+  ED.added.push(ad); edOf(id).del = true;
+  const nid = "a" + (ED.added.length - 1); selectOnly(nid); return true;
 }
 function dupBlur() {                  // Ctrl+D: 고른 블러를 똑같이 하나 더 (같은 자리·같은 움직임) — 2중 블러
   const ids = selIds().filter(alive); if (!ids.length) { msg("복제할 블러를 먼저 고르세요", "bad"); return; }
@@ -2684,7 +2694,8 @@ for (const [id, multi] of [["iFeaM", true]]) {     // 가장자리 번짐 (고�
     draw(); updSide(); };
   $(id).onchange = () => { delete $(id).dataset.snap; changed(); };
 }
-$("bKeyDel").onclick = () => { if (sel == null) return; const ed = edOf(sel); if (!ed.keys) return;
+$("bKeyDel").onclick = () => { if (sel == null) return; const ed = edOf(sel);
+  if (!(ed.keys || []).some(k => k.f === cur)) { snapshot(); if (delAiKey(sel, cur)) { changed(); msg("AI 키 ◆를 지웠어요 — 앞뒤 키 사이로 이어져요 (Ctrl+Z 되돌리기)", "ok"); } else unsnap(); return; }
   snapshot(); ed.keys = ed.keys.filter(k => k.f !== cur); changed(); };
 $("bKeyAll").onclick = () => { if (sel == null) return; const ed = edOf(sel); if (!ed.keys) return; snapshot(); delete ed.keys; changed(); };
 $("bDel").onclick = () => { if (sel == null) return; snapshot(); edOf(sel).del = true; selSet.delete(String(sel)); sel = null; pruneSel(); changed(); msg("삭제했어요 (Ctrl+Z로 되돌리기)", "ok"); };
