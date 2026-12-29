@@ -17,7 +17,7 @@ DC = "10"                               # 블록 평균 밝기를 10비트로 (�
                                         #  매끈한 블러 속이 계단·동심원(나이테)으로 보였음 — 방송본부 12/22·12/23. MPEG-2 Main 프로필 허용 범위)
 VIDEO_ARGS = ["-c:v", "mpeg2video", "-pix_fmt", "yuv422p", "-profile:v", "0", "-level:v", "2",
               "-b:v", "50M", "-minrate", "50M", "-maxrate", "50M", "-bufsize", str(VBV), "-rc_init_occupancy", str(VBV),
-              "-flags", "+ildct+ilme+cgop", "-top", "1", "-alternate_scan", "1", "-intra_vlc", "1", "-non_linear_quant", "1", "-qmin", "1", "-qmax", "28",
+              "-flags", "+ildct+ilme+cgop", "-alternate_scan", "1", "-intra_vlc", "1", "-non_linear_quant", "1", "-qmin", "1", "-qmax", "28",
               "-g", "15", "-bf", "2", "-sc_threshold", "1000000000", "-dc", DC]
 LOUD = -24.0                            # 방송 음량 기준 (방송법 제70조의2 · 고시): 평균 -24 LKFS, 허용 ±2dB
 LOUD_TOL = 2.0
@@ -138,7 +138,7 @@ def make(src, job=None, run_prog=None):
     tmp = stem + ".deliver.mxf"
     near = fps and abs(fps - 30000 / 1001) < 0.01
     vf = (f"scale={W}:{H}:force_original_aspect_ratio=decrease:flags=lanczos,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1"
-          + ("" if near else f",fps={FPS}") + ",format=yuv422p")
+          + ("" if near else f",fps={FPS}") + ",format=yuv422p,setfield=tff")
     if job is not None:
         job["msg"] = "방송 음량 재는 중 (-24 LKFS 맞추기)"
     gain, limited, bi, btp = _loud_plan(src, auds)
@@ -202,7 +202,7 @@ def cut(src, a, b, job=None, run_prog=None):
     dur, fps, auds = _probe(src)
     amap = ["-map", "0:a:0", "-map", "0:a:1"] if len(auds) >= 2 else (["-map", "0:a:0", "-map", "0:a:0"] if auds else [])
     cmd = [_ff(), "-y", "-hide_banner", "-loglevel", "error", "-ss", f"{a:.3f}", "-i", src, "-t", f"{b - a:.3f}",
-           "-map", "0:v:0", *amap,
+           "-map", "0:v:0", *amap, "-vf", "setfield=tff",
            *VIDEO_ARGS, "-r", FPS,
            "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv",
            "-c:a", "pcm_s24le", "-ar", "48000", "-ac", "1",
