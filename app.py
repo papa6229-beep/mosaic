@@ -789,7 +789,7 @@ def _scan_worker(src, start, count, W, H, fps, mi, table, entries, exps, params,
     try:
         import cover2, pickle
         for k, v in params.items():
-            setattr(cover2, k, v)
+            (k in cover2.FIXED) or setattr(cover2, k, v)
         w0 = max(0, start - WARMUP)
         total = start + count - w0
         s = _scan_scale(W, H) if params.get("FAST_SCAN") else 1.0   # 빠른 훑기: 큰 영상은 1080p 크기로 줄여서 훑음
@@ -846,7 +846,7 @@ def _paint_worker(src, runs, count, W, H, fps, params, mi, subs, counter, q):
     try:
         import cover2
         for k, v in params.items():
-            setattr(cover2, k, v)
+            (k in cover2.FIXED) or setattr(cover2, k, v)
         fmt = mi["compose"]
         fsz = media.frame_bytes(fmt, W, H)
         ov = None
@@ -1006,7 +1006,7 @@ def _ovl_paint_worker(src, parts, count, W, H, fps, params, mi, gpu, counter, q)
         ana = params.get("_ana")
         for k, v in params.items():
             if not k.startswith("_"):
-                setattr(cover2, k, v)
+                (k in cover2.FIXED) or setattr(cover2, k, v)
         sc = min(1.0, 960.0 / W)                      # 블러 재료를 계산할 작은 크기 (4K → 960x540)
         Wl, Hl = max(2, int(round(W * sc / 2)) * 2), max(2, int(round(H * sc / 2)) * 2)
         sx_, sy_ = Wl / W, Hl / H
@@ -3812,7 +3812,7 @@ def review_frame(jid, f):
     with c["lock"]:
         for k, v in r.get("params", {}).items():
             if k in ("BLUR_FRAC", "FEATHER_W", "FEATHER_PX", "FEATHER_MAX", "FILL_KEEP"):
-                setattr(cover2, k, v)
+                (k in cover2.FIXED) or setattr(cover2, k, v)
         W, H = r["W"], r["H"]
         if "info" not in c:                           # 저장 때와 똑같이: 원본 형식(YUV) 그대로 풀어서 같은 함수로 블러를 칠함
             c["info"] = media.probe(r["src"])
@@ -4139,7 +4139,7 @@ def _fix_one(d, job, burn=False, times=None, sub=False):
     times = {} if times is None else times
     r = json.load(open(os.path.join(d, "review.json"), encoding="utf-8"))
     for k, v in r.get("params", {}).items():
-        setattr(cover2, k, v)
+        (k in cover2.FIXED) or setattr(cover2, k, v)
     n, fps = r["n"], r["fps"]
     _set_hw(r["src"], job)
     blur = os.path.exists(os.path.join(d, "blur_plan.json"))
