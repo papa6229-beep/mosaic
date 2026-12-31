@@ -1452,6 +1452,28 @@ def pchip(xs, ys, x):
     return (2 * t3 - 3 * t2 + 1) * ys[i] + (t3 - 2 * t2 + t) * h[i] * m[i] + (-2 * t3 + 3 * t2) * ys[i + 1] + (t3 - t2) * h[i] * m[i + 1]
 
 
+def unwrap_keys(keys, rx, ry):
+    """새로 그린 블러 키의 각도를 바로 앞 키와 가장 가까운 쪽으로 맞춤 (방송본부 12/31 '회전' 오류).
+    타원은 180° 돌려도, 90° 돌리고 길이·폭을 맞바꿔도 같은 모양 — 키 자리 모양은 그대로, 키 사이에서 반 바퀴 도는 것만 없어짐 (review.html unwrapKeys와 같은 계산)"""
+    import math
+    ks = [dict(k) for k in sorted(keys, key=lambda k: k["f"])]
+    R, Q = max(1e-6, float(rx)), max(1e-6, float(ry))
+    prev = None
+    for k in ks:
+        rot, sx, sy = float(k.get("rot") or 0.0), float(k.get("sx", 1.0) if k.get("sx") is not None else 1.0), float(k.get("sy", 1.0) if k.get("sy") is not None else 1.0)
+        if prev is None:
+            prev = rot
+            continue
+        near = lambda r: r + round((prev - r) / math.pi) * math.pi
+        r1, r2 = near(rot), near(rot + math.pi / 2)
+        if abs(r2 - prev) < abs(r1 - prev) - 1e-6:
+            k["rot"], k["sx"], k["sy"] = r2, sy * Q / R, sx * R / Q
+        else:
+            k["rot"] = r1
+        prev = k["rot"]
+    return ks
+
+
 def edit_offset(ed, f):
     """그 프레임에서의 이동·크기·회전(라디안)·길이 배율(sx)·폭 배율(sy). 키프레임이 있으면 키프레임 사이를 곡선으로 부드럽게 잇고, 처음·끝 바깥은 가까운 키프레임 그대로"""
     ed = ed or {}
@@ -1647,6 +1669,8 @@ def apply_edits(ells, segtab, edits, n):
     for k, ad in enumerate((edits or {}).get("added", [])):
         if ad.get("del") or ad.get("off"):
             continue
+        if ad.get("keys"):
+            ad = dict(ad, keys=unwrap_keys(ad["keys"], ad.get("rx", 1.0), ad.get("ry", 1.0)))
         a, b = int(ad["start"]), int(ad["end"])
         def el_at(f):
             dx, dy, sc, rot, sx, sy = edit_offset(ad if ad.get("keys") else {}, f)

@@ -2605,12 +2605,28 @@ function sparseKeys(all, R) {          // 매 프레임 모양 → 꼭 필요한
   }
   return [...pick].sort((p, q) => p - q).map(i => all[i]);
 }
+function unwrapKeys(ks, rx, ry) {       // 방송본부 12/31 '회전' 오류: 타원은 각도가 180°(또는 90°+길이·폭 맞바꿈) 달라도 같은 모양인데,
+  // AI 블러를 키로 옮길 때 각도가 -178°처럼 반 바퀴씩 튀어서 키 사이에서 블러가 빙글 돌며 엉뚱한 데로 감 → 바로 앞 키와 가장 가까운 각도로 맞춤 (키 자리의 모양은 그대로)
+  if (!ks || ks.length < 2) return ks;
+  const R = Math.max(1e-6, rx), Q = Math.max(1e-6, ry); let prev = null;
+  for (const k of [...ks].sort((p, q) => p.f - q.f)) {
+    const rot = k.rot || 0, sx = k.sx ?? 1, sy = k.sy ?? 1;
+    if (prev == null) { prev = rot; continue; }
+    const near = r => r + Math.round((prev - r) / Math.PI) * Math.PI;
+    const r1 = near(rot), r2 = near(rot + Math.PI / 2);
+    if (Math.abs(r2 - prev) < Math.abs(r1 - prev) - 1e-6) { k.rot = r2; k.sx = sy * Q / R; k.sy = sx * R / Q; }
+    else k.rot = r1;
+    prev = k.rot;
+  }
+  return ks;
+}
 function blurAsAdded(id, a, b, pick, stepIn) {   // pick: 키로 남길 프레임들 (없으면 꼭 필요한 키만 골라 냄)      // 블러 id의 a~b 프레임을 '새로 그린 블러'로 그대로 옮긴 것 (모양은 매 프레임 키, 농도는 그대로)
   const s0 = shapeAt(id, a); if (!s0) return null;
   const ed = String(id).startsWith("a") ? ED.added[+String(id).slice(1)] : (segEd(id) || {});
   const step = stepIn || (b - a > 3000 ? 2 : 1), all = [];
   for (let f = a; f <= b; f += step) { const q = shapeAt(id, f); if (!q) continue;
     all.push({ f, dx: q.cx - s0.cx, dy: q.cy - s0.cy, scale: 1, rot: q.ang - s0.ang, sx: q.rx / Math.max(1e-6, s0.rx), sy: q.ry / Math.max(1e-6, s0.ry) }); }
+  unwrapKeys(all, s0.rx, s0.ry);
   const ad = { start: a, end: b, cx: s0.cx, cy: s0.cy, rx: s0.rx, ry: s0.ry, ang: s0.ang, keys: pick ? all.filter((k, i) => i === 0 || i === all.length - 1 || pick.has(k.f) || (step > 1 && pick.has(k.f + 1))) : sparseKeys(all, Math.max(s0.rx, s0.ry)) };
   for (const q of ["blur", "fea", "op", "shape"]) if (ed[q] != null) ad[q] = ed[q];
   if (ed.lkeys && ed.lkeys.length) ad.lkeys = JSON.parse(JSON.stringify(ed.lkeys));
@@ -2628,10 +2644,11 @@ function aiKeys(id) {                 // AI가 만든 블러의 움직임을 키
 }
 function delAiKey(id, f) {            // AI 블러의 회색 ◆ 키 지우기 (방송본부 12/29) — 그 블러를 같은 움직임의 '직접 고친 블러'로 바꾼 뒤 그 키만 뺌
   if (id == null || String(id).startsWith("a") || !aiKeys(id).includes(f)) return false;
-  const old = segEd(id) || {}, keep = new Set([...aiKeys(id), ...(old.keys || []).map(k => k.f)]); keep.delete(f);
-  const [a, b] = segRange(id), ad = blurAsAdded(id, a, b, keep); if (!ad) return false;
+  const old = segEd(id) || {};
+  const [a, b] = segRange(id), ad = blurAsAdded(id, a, b); if (!ad) return false;   // 꼭 필요한 키를 매 프레임 기준으로 정확히 다시 골라 냄 (12/29 14:40판은 보기용 400곳만 써서 키 사이에서 블러가 어긋났음)
   if (old.lab) ad.lab = old.lab;
-  ad.keys = ad.keys.filter(k => k.f !== f);
+  const ks = ad.keys, inner = ks.slice(1, -1);
+  if (inner.length) { const nk = inner.reduce((p, q) => Math.abs(q.f - f) < Math.abs(p.f - f) ? q : p); if (Math.abs(nk.f - f) <= 8) ad.keys = ks.filter(k => k !== nk); }
   ED.added.push(ad); edOf(id).del = true;
   const nid = "a" + (ED.added.length - 1); selectOnly(nid); return true;
 }
@@ -3544,6 +3561,10 @@ function poll(id, part) {
 fetch(`/review/${JID}/data`).then(r => r.json()).then(d => {
   M = d.meta; SEG = d.segments; PLAN = d.plan; ED = d.edits || { segs: {}, added: [] }; setTimeout(showMarks, 0);
   ED.segs = ED.segs || {}; ED.added = ED.added || []; CUT();
+  { let fixed = 0; for (const ad of ED.added) { if (!ad || !ad.keys || ad.keys.length < 2) continue;   // 예전 판에서 반 바퀴 튄 키를 가진 블러 바로잡기
+      const before = JSON.stringify(ad.keys.map(k => [k.rot, k.sx, k.sy])); unwrapKeys(ad.keys, ad.rx, ad.ry);
+      if (JSON.stringify(ad.keys.map(k => [k.rot, k.sx, k.sy])) !== before) fixed++; }
+    if (fixed) setTimeout(() => msg(`새로 그린 블러 ${fixed}개의 회전 키를 바로잡았어요 (키 사이에서 블러가 빙글 도는 문제) — 저장하면 그대로 남아요`, "ok"), 1500); }
   for (const fr of PLAN) for (const e of fr) if (e[3] != null && e[2] >= 1) REAL.add(e[3]);
   MAIN_ED = ED; CTX[MAIN] = { M, SEG, PLAN, ED, REAL, hist, src: "", raw: false };   // 본편 (끼워 넣은 영상은 그 구간에 들어갈 때 불러옴)
   buildPieces(); showPieceInfo();
